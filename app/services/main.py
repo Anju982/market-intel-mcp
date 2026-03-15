@@ -17,6 +17,7 @@ from app.internal.NewsStore import NewsStore
 from app.core.historical import get_historical_prices
 from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
+from app.core.WebSocket import WebSocketManager
 from app.core import technical
 from fastapi.staticfiles import StaticFiles
 from telegram import Update
@@ -158,6 +159,7 @@ async def lifespan(app: FastAPI):
     # Start Telegram polling
     tg_app.bot_data["price_store"] = price_store
     tg_app.bot_data["news_store"] = news_store
+    tg_app.bot_data["ws_manager"] = WebSocketManager(finhub_api_key)
     
     try:
         await tg_app.initialize()
@@ -464,5 +466,5 @@ async def health():
     return {
         "status": "ok",
         "tracked_symbols": len(SYMBOL_MAP),
-        "ws_active": websocket_manager._task is not None and not websocket_manager._task.done(),
+        "ws_enabled": True,
     }

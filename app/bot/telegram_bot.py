@@ -12,6 +12,8 @@ from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
 from app.core import technical
 from app.core.ticker_resolver import get_ticker_resolver
+from app.core.WebSocket import WebSocketManager
+
 import pandas as pd
 import re
 import yfinance as yf
