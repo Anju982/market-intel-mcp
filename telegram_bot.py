@@ -1,0 +1,237 @@
+import asyncio
+import os
+import io
+import base64
+from datetime import datetime, timedelta
+import html
+from telegram import Update
+from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler
+from config import SYMBOL_MAP, CATEGORIES
+from historical import get_historical_prices
+from intelligence import get_intelligence_engine
+from vision_agent import get_vision_agent
+import technical
+import pandas as pd
+import re
+
+# ── Helpers ────────────────────────────────────────────────────────────────
+def format_intelligence(raw_text: str) -> str:
+    """Parses [MARKER] identifiers and returns themed HTML."""
+    sections = {
+        "[TLDR]": ("🚀", "ANALYSIS TL;DR"),
+        "[DYNAMICS]": ("📊", "MARKET DYNAMICS"),
+        "[TECHNICAL]": ("📉", "TECHNICAL BREAKDOWN"),
+        "[MACRO]": ("🌍", "GEOPOLITICAL & MACRO"),
+        "[VERDICT]": ("💡", "ANALYST VERDICT")
+    }
+    
+    # Escape the whole text first for safety
+    text = html.escape(raw_text)
+    
+    # Process each section
+    for marker, (emoji, title) in sections.items():
+        # Replace marker with bold header and emoji
+        header = f"\n{emoji} <b>{title}</b>\n"
+        text = text.replace(marker, header)
+    
+    # Basic cleanup: remove any leftover -> or unnecessary leading spaces from markers
+    text = re.sub(r'</b>\s*-&gt;\s*', '</b>', text)
+    
+    return text.strip()
+
+# ── Telegram Bot Handlers ──────────────────────────────────────────────────
+async def hello_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user.first_name
+    await update.effective_message.reply_text(f"Hello {user}! Integriti Market Bot is synced with FastAPI.")
+
+async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user.first_name
+    message = (
+        f"Hi {user}! Welcome to the Commodity Price Tracker Bot.\n\n"
+        "Commands:\n"
+        "/price <symbol> - Get real-time data\n"
+        "/news - Latest market news\n"
+        "/intel <symbol> - Market Intelligence report\n"
+        "/analyze <symbol> - Technical analysis summary\n"
+        "/vision <symbol> - AI Visual analysis (chart + reasoning)\n"
+        "/chat <symbol> <query> - Chat about a specific asset\n"
+        "/help - Show all commands"
+    )
+    await update.effective_message.reply_text(message)
+
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await start_command(update, context)
+
+async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /price <symbol>")
+        return
+    
+    symbol = context.args[0].upper()
+    price_store = context.application.bot_data.get("price_store")
+    
+    if not price_store:
+        await update.effective_message.reply_text("Internal error: Price store not initialized.")
+        return
+
+    # Resolve friendly name
+    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    data = price_store.get_symbol(actual_symbol)
+    
+    if data:
+        header = f"<b>📊 ═══ {actual_symbol} ═══</b>"
+        await update.effective_message.reply_html(
+            f"{header}\n"
+            f"💰 Price: <code>{data['price']}</code>\n"
+            f"📉 Change: <code>{data.get('change_pct', 'N/A')}%</code>\n"
+            f"🕒 Updated: <i>{data.get('time', 'N/A')}</i>"
+        )
+    else:
+        await update.effective_message.reply_text(f"❌ No real-time data for {symbol}.")
+
+async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    news_store = context.application.bot_data.get("news_store")
+    if not news_store:
+        await update.effective_message.reply_text("News system offline.")
+        return
+    
+    news = news_store.get_news_since()
+    items = news.get("items", [])[:5]
+    
+    if not items:
+        await update.effective_message.reply_text("📭 No recent news found.")
+        return
+    
+    msg = "<b>📰 ═══ LATEST MARKET NEWS ═══</b>\n\n"
+    for item in items:
+        msg += f"• <a href='{item['url']}'>{item['title']}</a>\n"
+        msg += f"  <i>Source: {item['source_name']}</i>\n\n"
+    
+    await update.effective_message.reply_html(msg, disable_web_page_preview=True)
+
+async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /intel <symbol>")
+        return
+    
+    symbol = context.args[0].upper()
+    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    price_store = context.application.bot_data.get("price_store")
+    
+    await update.effective_message.reply_text(f"🔍 Synthesizing intelligence for {actual_symbol}...")
+    
+    try:
+        engine = get_intelligence_engine()
+        current_metrics = price_store.get_symbol(actual_symbol) or {}
+        category = next((cat for cat, syms in CATEGORIES.items() if actual_symbol.upper() in [s.upper() for s in syms]), "General")
+        
+        # Get tech ticker for historical
+        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
+        now = datetime.now()
+        loop = asyncio.get_running_loop()
+        historical_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=7), now)
+        
+        analysis = await engine.synthesize_market_view(actual_symbol, category, current_metrics, historical_data)
+        formatted_analysis = format_intelligence(analysis)
+        header = f"<b>═══ MARKET INTELLIGENCE: {actual_symbol} ═══</b>"
+        await update.effective_message.reply_html(f"{header}\n{formatted_analysis}")
+    except Exception as e:
+        await update.effective_message.reply_text(f"Error generating intelligence: {str(e)}")
+
+async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /analyze <symbol>")
+        return
+    
+    symbol = context.args[0].upper()
+    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    
+    await update.effective_message.reply_text(f"📉 Running technical analysis for {actual_symbol}...")
+    
+    try:
+        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
+        now = datetime.now()
+        loop = asyncio.get_running_loop()
+        hist_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=30), now)
+        
+        if not hist_data:
+            await update.effective_message.reply_text("Could not fetch historical data for analysis.")
+            return
+            
+        df = pd.DataFrame(hist_data)
+        df['date'] = pd.to_datetime(df['date'])
+        df = technical.calculate_indicators(df)
+        ind = technical.get_latest_indicators(df)
+        
+        msg = f"<b>📉 ═══ TECHNICAL INDICATORS: {actual_symbol} ═══</b>\n\n"
+        msg += f"💰 Price: <code>{ind['price']:.2f}</code>\n"
+        msg += f"📊 SMA 20: <code>{ind.get('SMA_20', 0):.2f}</code>\n"
+        msg += f"🎯 RSI 14: <code>{ind.get('RSI_14', 0):.2f}</code>\n"
+        msg += f"📈 Upper BB: <code>{ind.get('BB_Upper', 0):.2f}</code>\n"
+        msg += f"📉 Lower BB: <code>{ind.get('BB_Lower', 0):.2f}</code>\n"
+        
+        await update.effective_message.reply_html(msg)
+    except Exception as e:
+        await update.effective_message.reply_text(f"Error: {str(e)}")
+
+async def vision_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /vision <symbol>")
+        return
+    
+    symbol = context.args[0].upper()
+    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    
+    await update.effective_message.reply_text(f"👁️ Generating multimodal AI analysis for {actual_symbol}...\n(This take up to 30 seconds)")
+    
+    try:
+        vision_agent = get_vision_agent()
+        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
+        now = datetime.now()
+        loop = asyncio.get_running_loop()
+        hist_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=90), now)
+        
+        if not hist_data:
+            await update.effective_message.reply_text("Historical data unavailable.")
+            return
+            
+        df = pd.DataFrame(hist_data)
+        df['date'] = pd.to_datetime(df['date'])
+        
+        vis_sym, analysis, image_path = await vision_agent.process_ticker_with_data(
+            actual_symbol, df, ["SMA 20", "Bollinger Bands", "RSI 14"]
+        )
+        
+        if image_path and os.path.exists(image_path):
+            with open(image_path, 'rb') as photo:
+                caption = f"<b>🧠 ═══ AI VISION ANALYSIS: {actual_symbol} ═══</b>\n\n{analysis[:1000]}..." # TG limit is 1024
+                # Note: We don't html.escape() here because Gemini output for vision is handled differently in prompt if needed, 
+                # but for safety let's just make the header bold.
+                await update.effective_message.reply_photo(photo=photo, caption=caption, parse_mode='HTML')
+            os.remove(image_path)
+        else:
+            await update.effective_message.reply_text(f"✅ Analysis complete (no chart generated):\n\n{analysis}")
+            
+    except Exception as e:
+        await update.effective_message.reply_text(f"Vision error: {str(e)}")
+
+async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if len(context.args) < 2:
+        await update.effective_message.reply_text("Usage: /chat <symbol> <your question>")
+        return
+    
+    symbol = context.args[0].upper()
+    query = " ".join(context.args[1:])
+    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    price_store = context.application.bot_data.get("price_store")
+    
+    await update.effective_message.reply_text(f"💬 Consulting AI analyst about {actual_symbol}...")
+    
+    try:
+        engine = get_intelligence_engine()
+        current_metrics = price_store.get_symbol(actual_symbol) or {}
+        response = await engine.chat_with_analyst(actual_symbol, query, {"metrics": current_metrics})
+        formatted_response = format_intelligence(response)
+        await update.effective_message.reply_html(formatted_response)
+    except Exception as e:
+        await update.effective_message.reply_text(f"Chat error: {str(e)}")
