@@ -22,9 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 from app.bot.telegram_bot import (
-    hello_command, price_command, start_command, 
-    news_command, intel_command, analyze_command, 
-    vision_command, chart_command, chat_command, help_command
+    vision_command, chart_command, chat_command, help_command, resolve_command
 )
 
 # ── Logging Setup ───────────────────────────────────────────────────────────
@@ -152,6 +150,7 @@ async def lifespan(app: FastAPI):
     tg_app.add_handler(CommandHandler("vision", vision_command))
     tg_app.add_handler(CommandHandler("chart", chart_command))
     tg_app.add_handler(CommandHandler("chat", chat_command))
+    tg_app.add_handler(CommandHandler("resolve", resolve_command))
 
     # Error Handler
     tg_app.add_error_handler(error_handler)

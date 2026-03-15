@@ -11,6 +11,7 @@ from app.core.historical import get_historical_prices, YFINANCE_TICKERS
 from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
 from app.core import technical
+from app.core.ticker_resolver import get_ticker_resolver
 import pandas as pd
 import re
 import yfinance as yf
@@ -87,6 +88,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/vision <symbol> - AI Visual analysis (chart + reasoning)\n"
         "/chart <symbol> - Historical price chart with technicals\n"
         "/chat <symbol> <query> - Chat about a specific asset\n"
+        "/resolve <query> - Check how the bot interprets a symbol\n"
         "/help - Show all commands"
     )
     await update.effective_message.reply_text(message)
@@ -98,46 +100,71 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.effective_message.reply_text("Usage: /price <symbol>")
         return
+
+    # Resolve ticker using the new resolver
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
     
-    symbol = context.args[0].upper()
-    price_store = context.application.bot_data.get("price_store")
-    
-    if not price_store:
-        await update.effective_message.reply_text("Internal error: Price store not initialized.")
+    if not resolution["key"]:
+        await update.effective_message.reply_text(
+            f"❓ Could not resolve '{context.args[0]}'. {resolution.get('suggestion', '')}"
+        )
         return
 
-    # Resolve friendly name
-    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
     
-    # Resolve tech ticker for Yahoo
-    tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
-    yahoo_ticker = YFINANCE_TICKERS.get(tech_key, tech_key)
+    # Add a small note if resolution was inferred
+    if resolution["matched_via"] in ["inferred", "fuzzy"]:
+        await update.effective_message.reply_text(
+            f"🔍 Interpreting '{context.args[0]}' as <b>{resolution['key']}</b> ({actual_symbol})",
+            parse_mode='HTML'
+        )
 
+    price = None
+    source = None
+
+    # ── 1. Try Finnhub WebSocket ──────────────────────────────────────────────
     try:
-        # On-demand fetch from Yahoo
-        loop = asyncio.get_running_loop()
-        def fetch_yf():
-            t = yf.Ticker(yahoo_ticker)
-            info = t.fast_info
-            p = getattr(info, 'last_price', None) or getattr(info, 'regular_market_price', None)
-            if p is None:
-                h = t.history(period="1d")
-                p = float(h['Close'].iloc[-1]) if not h.empty else None
-            return p
-
-        price = await loop.run_in_executor(None, fetch_yf)
-        
-        if price is not None:
-            header = f"<b>📊 ═══ {actual_symbol} ═══</b>"
-            await update.effective_message.reply_html(
-                f"{header}\n"
-                f"💰 Price: <code>{price:.4f}</code>\n"
-                f"⚡ <i>Fetched on-demand</i>"
-            )
-        else:
-            await update.effective_message.reply_text(f"❓ Could not fetch price for {symbol}.")
+        ws_manager: WebSocketManager = context.application.bot_data.get("ws_manager")
+        if ws_manager:
+            result = await ws_manager.fetch(actual_symbol, timeout=10.0)
+            if result and result.get("price"):
+                price = result["price"]
+                source = "Finnhub"
     except Exception as e:
-        await update.effective_message.reply_text(f"❌ Error fetching {symbol}: {str(e)}")
+        logger.warning(f"[price_command] Finnhub WS failed for {actual_symbol}: {e}")
+
+    # ── 2. Fallback to Yahoo Finance ──────────────────────────────────────────
+    if price is None:
+        try:
+            loop = asyncio.get_running_loop()
+
+            def fetch_yf():
+                t = yf.Ticker(yahoo_ticker)
+                info = t.fast_info
+                p = getattr(info, "last_price", None) or getattr(info, "regular_market_price", None)
+                if p is None:
+                    h = t.history(period="1d")
+                    p = float(h["Close"].iloc[-1]) if not h.empty else None
+                return p
+
+            price = await loop.run_in_executor(None, fetch_yf)
+            if price is not None:
+                source = "Yahoo Finance"
+        except Exception as e:
+            logger.warning(f"[price_command] Yahoo Finance failed for {yahoo_ticker}: {e}")
+
+    # ── 3. Reply ──────────────────────────────────────────────────────────────
+    if price is not None:
+        source_line = "⚡ <i>Finnhub (live)</i>" if source == "Finnhub" else "📡 <i>Yahoo Finance (fallback)</i>"
+        await update.effective_message.reply_html(
+            f"<b>📊 ═══ {actual_symbol} ═══</b>\n"
+            f"💰 Price: <code>{price:.4f}</code>\n"
+            f"{source_line}"
+        )
+    else:
+        await update.effective_message.reply_text(f"❓ Could not fetch price for {symbol} from any source.")
 
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     news_store = context.application.bot_data.get("news_store")
@@ -167,8 +194,16 @@ async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("Usage: /intel <symbol>")
         return
     
-    symbol = context.args[0].upper()
-    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    # Resolve ticker
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+    
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
     price_store = context.application.bot_data.get("price_store")
     
     await update.effective_message.reply_text(f"🔍 Synthesizing intelligence for {actual_symbol}...")
@@ -178,11 +213,10 @@ async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         current_metrics = price_store.get_symbol(actual_symbol) or {}
         category = next((cat for cat, syms in CATEGORIES.items() if actual_symbol.upper() in [s.upper() for s in syms]), "General")
         
-        # Get tech ticker for historical
-        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
+        # Use resolved Yahoo ticker
         now = datetime.now()
         loop = asyncio.get_running_loop()
-        historical_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=7), now)
+        historical_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=7), now)
         
         analysis = await engine.synthesize_market_view(actual_symbol, category, current_metrics, historical_data)
         formatted_analysis = format_intelligence(analysis)
@@ -196,16 +230,23 @@ async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("Usage: /analyze <symbol>")
         return
     
-    symbol = context.args[0].upper()
-    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    # Resolve
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+    
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
     
     await update.effective_message.reply_text(f"📉 Running technical analysis for {actual_symbol}...")
     
     try:
-        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
         now = datetime.now()
         loop = asyncio.get_running_loop()
-        hist_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=30), now)
+        hist_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=30), now)
         
         if not hist_data:
             await update.effective_message.reply_text("Could not fetch historical data for analysis.")
@@ -232,17 +273,23 @@ async def vision_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("Usage: /vision <symbol>")
         return
     
-    symbol = context.args[0].upper()
-    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+    
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
     
     await update.effective_message.reply_text(f"👁️ Generating multimodal AI analysis for {actual_symbol}...\n(This take up to 30 seconds)")
     
     try:
         vision_agent = get_vision_agent()
-        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
         now = datetime.now()
         loop = asyncio.get_running_loop()
-        hist_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=90), now)
+        hist_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=90), now)
         
         if not hist_data:
             await update.effective_message.reply_text("Historical data unavailable.")
@@ -277,17 +324,23 @@ async def chart_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("Usage: /chart <symbol>")
         return
     
-    symbol = context.args[0].upper()
-    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+    
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
     
     await update.effective_message.reply_text(f"📊 Generating historical chart for {actual_symbol}...")
     
     try:
         vision_agent = get_vision_agent()
-        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
         now = datetime.now()
         loop = asyncio.get_running_loop()
-        hist_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=90), now)
+        hist_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=90), now)
         
         if not hist_data:
             await update.effective_message.reply_text("Historical data unavailable.")
@@ -318,11 +371,17 @@ async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("Usage: /chat <symbol> <your question>")
         return
     
-    symbol = context.args[0].upper()
-    query = " ".join(context.args[1:])
-    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+    
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
     price_store = context.application.bot_data.get("price_store")
     
+    query = " ".join(context.args[1:])
     await update.effective_message.reply_text(f"💬 Consulting AI analyst about {actual_symbol}...")
     
     try:
@@ -333,3 +392,24 @@ async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_html(formatted_response)
     except Exception as e:
         await update.effective_message.reply_text(f"Chat error: {str(e)}")
+
+async def resolve_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /resolve <query>")
+        return
+    
+    query = " ".join(context.args)
+    resolver = get_ticker_resolver()
+    res = await resolver.resolve(query)
+    
+    msg = f"<b>🔍 RESOLUTION RESULTS: {query}</b>\n\n"
+    msg += f"• Key: <code>{res['key']}</code>\n"
+    msg += f"• Display: <code>{res['display']}</code>\n"
+    msg += f"• Yahoo: <code>{res['yf']}</code>\n"
+    msg += f"• Confidence: <code>{res['confidence']}</code>\n"
+    msg += f"• Method: <code>{res['matched_via']}</code>\n"
+    
+    if res.get("suggestion"):
+        msg += f"\n💡 {res['suggestion']}"
+        
+    await update.effective_message.reply_html(msg)
