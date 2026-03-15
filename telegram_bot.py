@@ -86,6 +86,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/intel <symbol> - Market Intelligence report\n"
         "/analyze <symbol> - Technical analysis summary\n"
         "/vision <symbol> - AI Visual analysis (chart + reasoning)\n"
+        "/chart <symbol> - Historical price chart with technicals\n"
         "/chat <symbol> <query> - Chat about a specific asset\n"
         "/help - Show all commands"
     )
@@ -132,7 +133,6 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.effective_message.reply_html(
                 f"{header}\n"
                 f"💰 Price: <code>{price:.4f}</code>\n"
-                f"🕒 Updated: <i>{datetime.now().strftime('%H:%M:%S')}</i>\n"
                 f"⚡ <i>Fetched on-demand</i>"
             )
         else:
@@ -272,6 +272,47 @@ async def vision_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             
     except Exception as e:
         await update.effective_message.reply_text(f"Vision error: {str(e)}")
+
+async def chart_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /chart <symbol>")
+        return
+    
+    symbol = context.args[0].upper()
+    actual_symbol = SYMBOL_MAP.get(symbol, symbol)
+    
+    await update.effective_message.reply_text(f"📊 Generating historical chart for {actual_symbol}...")
+    
+    try:
+        vision_agent = get_vision_agent()
+        tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
+        now = datetime.now()
+        loop = asyncio.get_running_loop()
+        hist_data = await loop.run_in_executor(None, get_historical_prices, tech_key, now - timedelta(days=90), now)
+        
+        if not hist_data:
+            await update.effective_message.reply_text("Historical data unavailable.")
+            return
+            
+        df = pd.DataFrame(hist_data)
+        df['date'] = pd.to_datetime(df['date'])
+        
+        # Calculate indicators needed for chart
+        df = technical.calculate_indicators(df)
+        
+        indicators = ["SMA 20", "SMA 50", "Bollinger Bands", "RSI 14"]
+        image_path = await vision_agent.generate_chart_image(actual_symbol, df, indicators)
+        
+        if image_path and os.path.exists(image_path):
+            with open(image_path, 'rb') as photo:
+                caption = f"<b>📊 ═══ HISTORICAL CHART: {actual_symbol} ═══</b>\n<i>Period: 90 Days | Technicals: SMA, BB, RSI</i>"
+                await update.effective_message.reply_photo(photo=photo, caption=caption, parse_mode='HTML')
+            os.remove(image_path)
+        else:
+            await update.effective_message.reply_text("Failed to generate chart image.")
+            
+    except Exception as e:
+        await update.effective_message.reply_text(f"Chart error: {str(e)}")
 
 async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 2:

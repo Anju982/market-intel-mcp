@@ -13,7 +13,6 @@ from fastapi.responses import JSONResponse
 
 from config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
 from PricesStore import PricesStore
-from PricesStore import PricesStore
 from NewsStore import NewsStore
 from historical import get_historical_prices
 from intelligence import get_intelligence_engine
@@ -25,7 +24,7 @@ from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 from telegram_bot import (
     hello_command, price_command, start_command, 
     news_command, intel_command, analyze_command, 
-    vision_command, chat_command, help_command
+    vision_command, chart_command, chat_command, help_command
 )
 
 # ── Logging Setup ───────────────────────────────────────────────────────────
@@ -151,6 +150,7 @@ async def lifespan(app: FastAPI):
     tg_app.add_handler(CommandHandler("intel", intel_command))
     tg_app.add_handler(CommandHandler("analyze", analyze_command))
     tg_app.add_handler(CommandHandler("vision", vision_command))
+    tg_app.add_handler(CommandHandler("chart", chart_command))
     tg_app.add_handler(CommandHandler("chat", chat_command))
 
     # Error Handler
