@@ -18,13 +18,22 @@ class PricesStore:
         """
         Updates the store with a new trade record.
         Calculates change and percentage change relative to the previous stored price.
+        Only updates if the new timestamp is more recent than the existing one.
         """
         name = SYMBOL_MAP.get(raw_symbol, raw_symbol)
+        
+        prev = self.data.get(name, {})
+        prev_ts = prev.get("timestamp_ms", 0)
+        
+        # Only update if data is newer or from the same timestamp (same batch)
+        if ts_ms < prev_ts:
+            logger.debug(f"[Store] Skipping stale update for {name} ({ts_ms} < {prev_ts})")
+            return
+
         dt = datetime.fromtimestamp(ts_ms / 1000.0)
         time_str = dt.strftime("%H:%M:%S")
         date_str = dt.strftime("%Y-%m-%d")
 
-        prev = self.data.get(name, {})
         # Use previous price to calculate change. 
         prev_price = prev.get("price", price)
         change = price - prev_price 

@@ -13,6 +13,8 @@ from vision_agent import get_vision_agent
 import technical
 import pandas as pd
 import re
+import yfinance as yf
+from historical import YFINANCE_TICKERS
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 def format_intelligence(raw_text: str) -> str:
@@ -106,18 +108,37 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Resolve friendly name
     actual_symbol = SYMBOL_MAP.get(symbol, symbol)
-    data = price_store.get_symbol(actual_symbol)
     
-    if data:
-        header = f"<b>📊 ═══ {actual_symbol} ═══</b>"
-        await update.effective_message.reply_html(
-            f"{header}\n"
-            f"💰 Price: <code>{data['price']}</code>\n"
-            f"📉 Change: <code>{data.get('change_pct', 'N/A')}%</code>\n"
-            f"🕒 Updated: <i>{data.get('time', 'N/A')}</i>"
-        )
-    else:
-        await update.effective_message.reply_text(f"❌ No real-time data for {symbol}.")
+    # Resolve tech ticker for Yahoo
+    tech_key = next((k for k, v in SYMBOL_MAP.items() if v.upper() == actual_symbol.upper()), actual_symbol)
+    yahoo_ticker = YFINANCE_TICKERS.get(tech_key, tech_key)
+
+    try:
+        # On-demand fetch from Yahoo
+        loop = asyncio.get_running_loop()
+        def fetch_yf():
+            t = yf.Ticker(yahoo_ticker)
+            info = t.fast_info
+            p = getattr(info, 'last_price', None) or getattr(info, 'regular_market_price', None)
+            if p is None:
+                h = t.history(period="1d")
+                p = float(h['Close'].iloc[-1]) if not h.empty else None
+            return p
+
+        price = await loop.run_in_executor(None, fetch_yf)
+        
+        if price is not None:
+            header = f"<b>📊 ═══ {actual_symbol} ═══</b>"
+            await update.effective_message.reply_html(
+                f"{header}\n"
+                f"💰 Price: <code>{price:.4f}</code>\n"
+                f"🕒 Updated: <i>{datetime.now().strftime('%H:%M:%S')}</i>\n"
+                f"⚡ <i>Fetched on-demand</i>"
+            )
+        else:
+            await update.effective_message.reply_text(f"❓ Could not fetch price for {symbol}.")
+    except Exception as e:
+        await update.effective_message.reply_text(f"❌ Error fetching {symbol}: {str(e)}")
 
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     news_store = context.application.bot_data.get("news_store")
@@ -125,11 +146,14 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("News system offline.")
         return
     
-    news = news_store.get_news_since()
-    items = news.get("items", [])[:5]
+    await update.effective_message.reply_text("🔄 Fetching latest market news...")
     
-    if not items:
-        await update.effective_message.reply_text("📭 No recent news found.")
+    try:
+        await news_store.update_news()
+        news = news_store.get_news_since()
+        items = news.get("items", [])[:5]
+    except Exception as e:
+        await update.effective_message.reply_text(f"Error updating news: {str(e)}")
         return
     
     msg = "<b>📰 ═══ LATEST MARKET NEWS ═══</b>\n\n"
