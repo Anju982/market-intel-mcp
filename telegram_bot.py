@@ -39,6 +39,36 @@ def format_intelligence(raw_text: str) -> str:
     
     return text.strip()
 
+def format_vision_analysis(analysis: dict) -> str:
+    """Formats the Vision Agent's JSON output for Telegram."""
+    if not isinstance(analysis, dict):
+        return html.escape(str(analysis))
+    
+    # Extract fields with safe defaults
+    dir_val = analysis.get("direction", "NEUTRAL").upper()
+    dir_emoji = "🚀" if "BULL" in dir_val else "📉" if "BEAR" in dir_val else "➡️"
+    
+    rec_val = analysis.get("recommendation", "HOLD").upper()
+    rec_emoji = "✅" if "BUY" in rec_val else "🛑" if "SELL" in rec_val else "⚖️"
+    
+    levels = analysis.get("key_levels", {})
+    supp = f"<code>{levels.get('support', 'N/A')}</code>"
+    res = f"<code>{levels.get('resistance', 'N/A')}</code>"
+    
+    narrative = html.escape(analysis.get("narrative", "No narrative provided."))
+    signals = html.escape(analysis.get("web_signals", "No web signals provided."))
+    
+    msg = (
+        f"{dir_emoji} <b>Direction</b>: <code>{dir_val}</code>\n"
+        f"{rec_emoji} <b>Recommendation</b>: <b>{rec_val}</b>\n\n"
+        f"<b>📍 Key Levels</b>\n"
+        f"• Support: {supp}\n"
+        f"• Resistance: {res}\n\n"
+        f"<b>🧠 Narrative</b>\n<i>{narrative}</i>\n\n"
+        f"<b>🌍 Web Context</b>\n<i>{signals}</i>"
+    )
+    return msg
+
 # ── Telegram Bot Handlers ──────────────────────────────────────────────────
 async def hello_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user.first_name
@@ -204,13 +234,17 @@ async def vision_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         if image_path and os.path.exists(image_path):
             with open(image_path, 'rb') as photo:
-                caption = f"<b>🧠 ═══ AI VISION ANALYSIS: {actual_symbol} ═══</b>\n\n{analysis[:1000]}..." # TG limit is 1024
-                # Note: We don't html.escape() here because Gemini output for vision is handled differently in prompt if needed, 
-                # but for safety let's just make the header bold.
+                themed_analysis = format_vision_analysis(analysis)
+                caption = f"<b>🧠 ═══ AI VISION ANALYSIS: {actual_symbol} ═══</b>\n\n{themed_analysis}"
+                # Telegram caption limit is 1024. If it's too long, we might need to trim or send as message.
+                if len(caption) > 1024:
+                    caption = caption[:1021] + "..."
+                
                 await update.effective_message.reply_photo(photo=photo, caption=caption, parse_mode='HTML')
             os.remove(image_path)
         else:
-            await update.effective_message.reply_text(f"✅ Analysis complete (no chart generated):\n\n{analysis}")
+            themed_analysis = format_vision_analysis(analysis)
+            await update.effective_message.reply_html(f"<b>🧠 ═══ AI VISION ANALYSIS: {actual_symbol} ═══</b>\n\n{themed_analysis}")
             
     except Exception as e:
         await update.effective_message.reply_text(f"Vision error: {str(e)}")

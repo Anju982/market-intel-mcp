@@ -137,11 +137,23 @@ async def cache_cleanup_task():
         await asyncio.sleep(1800)
 
 # ── Lifespan Manager ────────────────────────────────────────────────────────
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Log the error and send a telegram message to notify the developer."""
+    logger.error(f"Exception while handling an update: {context.error}")
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # ── Telegram Bot Setup ──────────────────────────────────────────────────
     token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        logger.error("TELEGRAM_BOT_TOKEN not found! Bot will not start.")
+        yield
+        return
+
+    logger.info("Initializing Telegram Bot...")
     tg_app = ApplicationBuilder().token(token).build()
+    
+    # Register Commands
     tg_app.add_handler(CommandHandler("hello", hello_command))
     tg_app.add_handler(CommandHandler("start", start_command))
     tg_app.add_handler(CommandHandler("help", help_command))
@@ -152,28 +164,45 @@ async def lifespan(app: FastAPI):
     tg_app.add_handler(CommandHandler("vision", vision_command))
     tg_app.add_handler(CommandHandler("chat", chat_command))
 
+    # Error Handler
+    tg_app.add_error_handler(error_handler)
+
     # Start Telegram polling
     tg_app.bot_data["price_store"] = price_store
     tg_app.bot_data["news_store"] = news_store
-    await tg_app.initialize()
-    await tg_app.start()
-    await tg_app.updater.start_polling()
-    logger.info("Telegram Bot started in polling mode.")
+    
+    try:
+        await tg_app.initialize()
+        await tg_app.start()
+        await tg_app.updater.start_polling()
+        logger.info("Telegram Bot started in polling mode.")
+    except Exception as e:
+        logger.error(f"Failed to start Telegram Bot: {e}")
 
     loop = asyncio.get_running_loop()
     websocket_manager.start(loop)
     news_task = asyncio.create_task(news_fetcher_task())
     cleanup_task = asyncio.create_task(cache_cleanup_task())
     yahoo_task = asyncio.create_task(yahoo_poller_task())
+    
+    logger.info("Background tasks active. Yielding control to FastAPI.")
     yield
+    
+    logger.info("Shutting down Application...")
     # Shutdown Telegram Bot
-    await tg_app.updater.stop()
-    await tg_app.stop()
-    await tg_app.shutdown()
+    try:
+        if tg_app.updater.running:
+            await tg_app.updater.stop()
+        await tg_app.stop()
+        await tg_app.shutdown()
+        logger.info("Telegram Bot stopped.")
+    except Exception as e:
+        logger.error(f"Error during bot shutdown: {e}")
 
     await websocket_manager.stop()
     for task in [news_task, cleanup_task, yahoo_task]:
         task.cancel()
+    logger.info("Shutdown complete.")
 
 # ── FastAPI App ─────────────────────────────────────────────────────────────
 app = FastAPI(
