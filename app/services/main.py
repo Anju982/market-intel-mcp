@@ -23,7 +23,9 @@ from fastapi.staticfiles import StaticFiles
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 from app.bot.telegram_bot import (
-    vision_command, chart_command, chat_command, help_command, resolve_command
+    hello_command, start_command, help_command, price_command,
+    news_command, intel_command, analyze_command, vision_command,
+    chart_command, chat_command, resolve_command
 )
 
 # ── Logging Setup ───────────────────────────────────────────────────────────

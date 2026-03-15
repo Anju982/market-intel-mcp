@@ -2,6 +2,7 @@ import asyncio
 import os
 import io
 import base64
+import logging
 from datetime import datetime, timedelta
 import html
 from telegram import Update
@@ -17,6 +18,8 @@ from app.core.WebSocket import WebSocketManager
 import pandas as pd
 import re
 import yfinance as yf
+
+logger = logging.getLogger(__name__)
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 def format_intelligence(raw_text: str) -> str:
@@ -115,6 +118,7 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     actual_symbol = resolution["display"]
     yahoo_ticker = resolution["yf"]
+    finnhub_ticker = resolution.get("fh") or actual_symbol
     
     # Add a small note if resolution was inferred
     if resolution["matched_via"] in ["inferred", "fuzzy"]:
@@ -129,13 +133,14 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ── 1. Try Finnhub WebSocket ──────────────────────────────────────────────
     try:
         ws_manager: WebSocketManager = context.application.bot_data.get("ws_manager")
-        if ws_manager:
-            result = await ws_manager.fetch(actual_symbol, timeout=10.0)
+        if ws_manager and finnhub_ticker:
+            # Shortened timeout to 3.0 seconds so fallback is faster if Finnhub has no immediate tick
+            result = await ws_manager.fetch(finnhub_ticker, timeout=3.0)
             if result and result.get("price"):
                 price = result["price"]
                 source = "Finnhub"
     except Exception as e:
-        logger.warning(f"[price_command] Finnhub WS failed for {actual_symbol}: {e}")
+        logger.warning(f"[price_command] Finnhub WS failed for {finnhub_ticker}: {e}")
 
     # ── 2. Fallback to Yahoo Finance ──────────────────────────────────────────
     if price is None:
@@ -166,7 +171,7 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"{source_line}"
         )
     else:
-        await update.effective_message.reply_text(f"❓ Could not fetch price for {symbol} from any source.")
+        await update.effective_message.reply_text(f"❓ Could not fetch price for {actual_symbol} from any source.")
 
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     news_store = context.application.bot_data.get("news_store")
@@ -408,6 +413,7 @@ async def resolve_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg += f"• Key: <code>{res['key']}</code>\n"
     msg += f"• Display: <code>{res['display']}</code>\n"
     msg += f"• Yahoo: <code>{res['yf']}</code>\n"
+    msg += f"• Finnhub: <code>{res.get('fh', 'N/A')}</code>\n"
     msg += f"• Confidence: <code>{res['confidence']}</code>\n"
     msg += f"• Method: <code>{res['matched_via']}</code>\n"
     

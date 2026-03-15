@@ -42,33 +42,33 @@ ALIAS_RULES = {
 # We'll build a resolution table based on what we have in config.py and features.md.
 
 RESOLVED_TABLE = {
-    "GOLD": {"display": "XAUUSD", "yf": "GC=F"},
-    "SILVER": {"display": "XAGUSD", "yf": "SI=F"},
-    "PLATINUM": {"display": "XPTUSD", "yf": "PL=F"},
-    "PALLADIUM": {"display": "XPDUSD", "yf": "PA=F"},
-    "CRUDE": {"display": "USOIL", "yf": "CL=F"},
-    "BRENT": {"display": "UKOIL", "yf": "BZ=F"},
-    "NATGAS": {"display": "NATGAS", "yf": "NG=F"},
-    "BTC": {"display": "BTCUSD", "yf": "BTC-USD"},
-    "ETH": {"display": "ETHUSD", "yf": "ETH-USD"},
-    "SOL": {"display": "SOLUSD", "yf": "SOL-USD"},
-    "XRP": {"display": "XRPUSD", "yf": "XRP-USD"},
-    "BNB": {"display": "BNBUSD", "yf": "BNB-USD"},
-    "SPX": {"display": "SPX500", "yf": "^GSPC"},
-    "DJI": {"display": "DJ30", "yf": "^DJI"},
-    "NDX": {"display": "NAS100", "yf": "^IXIC"},
-    "VIX": {"display": "VIX", "yf": "^VIX"},
-    "EURUSD": {"display": "EURUSD", "yf": "EURUSD=X"},
-    "GBPUSD": {"display": "GBPUSD", "yf": "GBPUSD=X"},
-    "USDJPY": {"display": "USDJPY", "yf": "JPY=X"},
-    "DXY": {"display": "DXY", "yf": "DX-Y.NYB"},
-    "AAPL": {"display": "AAPL", "yf": "AAPL"},
-    "TSLA": {"display": "TSLA", "yf": "TSLA"},
-    "NVDA": {"display": "NVDA", "yf": "NVDA"},
-    "MSFT": {"display": "MSFT", "yf": "MSFT"},
-    "AMZN": {"display": "AMZN", "yf": "AMZN"},
-    "GOOGL": {"display": "GOOGL", "yf": "GOOGL"},
-    "META": {"display": "META", "yf": "META"},
+    "GOLD": {"display": "XAUUSD", "yf": "GC=F", "fh": "OANDA:XAU_USD"},
+    "SILVER": {"display": "XAGUSD", "yf": "SI=F", "fh": "OANDA:XAG_USD"},
+    "PLATINUM": {"display": "XPTUSD", "yf": "PL=F", "fh": "OANDA:XPT_USD"},
+    "PALLADIUM": {"display": "XPDUSD", "yf": "PA=F", "fh": "OANDA:XPD_USD"},
+    "CRUDE": {"display": "USOIL", "yf": "CL=F", "fh": "OANDA:WTICO_USD"},
+    "BRENT": {"display": "UKOIL", "yf": "BZ=F", "fh": "OANDA:BCO_USD"},
+    "NATGAS": {"display": "NATGAS", "yf": "NG=F", "fh": "OANDA:NATGAS_USD"},
+    "BTC": {"display": "BTCUSD", "yf": "BTC-USD", "fh": "BINANCE:BTCUSDT"},
+    "ETH": {"display": "ETHUSD", "yf": "ETH-USD", "fh": "BINANCE:ETHUSDT"},
+    "SOL": {"display": "SOLUSD", "yf": "SOL-USD", "fh": "BINANCE:SOLUSDT"},
+    "XRP": {"display": "XRPUSD", "yf": "XRP-USD", "fh": "BINANCE:XRPUSDT"},
+    "BNB": {"display": "BNBUSD", "yf": "BNB-USD", "fh": "BINANCE:BNBUSDT"},
+    "SPX": {"display": "SPX500", "yf": "^GSPC", "fh": "OANDA:SPX500_USD"},
+    "DJI": {"display": "DJ30", "yf": "^DJI", "fh": "OANDA:US30_USD"},
+    "NDX": {"display": "NAS100", "yf": "^IXIC", "fh": "OANDA:NAS100_USD"},
+    "VIX": {"display": "VIX", "yf": "^VIX", "fh": ""},
+    "EURUSD": {"display": "EURUSD", "yf": "EURUSD=X", "fh": "OANDA:EUR_USD"},
+    "GBPUSD": {"display": "GBPUSD", "yf": "GBPUSD=X", "fh": "OANDA:GBP_USD"},
+    "USDJPY": {"display": "USDJPY", "yf": "JPY=X", "fh": "OANDA:USD_JPY"},
+    "DXY": {"display": "DXY", "yf": "DX-Y.NYB", "fh": ""},
+    "AAPL": {"display": "AAPL", "yf": "AAPL", "fh": "AAPL"},
+    "TSLA": {"display": "TSLA", "yf": "TSLA", "fh": "TSLA"},
+    "NVDA": {"display": "NVDA", "yf": "NVDA", "fh": "NVDA"},
+    "MSFT": {"display": "MSFT", "yf": "MSFT", "fh": "MSFT"},
+    "AMZN": {"display": "AMZN", "yf": "AMZN", "fh": "AMZN"},
+    "GOOGL": {"display": "GOOGL", "yf": "GOOGL", "fh": "GOOGL"},
+    "META": {"display": "META", "yf": "META", "fh": "META"},
 }
 
 # ── Resolver Class ──────────────────────────────────────────────────────────
@@ -111,11 +111,12 @@ class TickerResolver:
         return self._build_failed_response(user_input)
 
     def _build_response(self, key: str, confidence: str, matched_via: str) -> Dict[str, Any]:
-        data = RESOLVED_TABLE.get(key, {"display": key, "yf": key})
+        data = RESOLVED_TABLE.get(key, {"display": key, "yf": key, "fh": key})
         return {
             "key": key,
-            "display": data.get("display"),
-            "yf": data.get("yf"),
+            "display": data.get("display", key),
+            "yf": data.get("yf", key),
+            "fh": data.get("fh", key),
             "confidence": confidence,
             "matched_via": matched_via
         }
@@ -125,6 +126,7 @@ class TickerResolver:
             "key": None,
             "display": None,
             "yf": None,
+            "fh": None,
             "confidence": "none",
             "matched_via": "failed",
             "suggestion": "Did you mean: gold, crude, btc?"
@@ -144,6 +146,7 @@ You are a financial ticker resolver. Your ONLY job is to convert user-provided t
   "key": "GOLD",
   "display": "XAUUSD",
   "yf": "GC=F",
+  "fh": "OANDA:XAU_USD",
   "confidence": "medium",
   "matched_via": "inferred"
 }}
