@@ -1,24 +1,23 @@
 # Market Tracker (GCP Optimized)
 
-A real-time market dashboard built with FastAPI and Streamlit that tracks live prices for Commodities, Bonds, Indices, and Cryptocurrencies.
+A real-time market backend built with FastAPI that tracks live prices for Commodities, Bonds, Indices, and Cryptocurrencies, accessible via Telegram.
 
-## ✨ Latest Optimizations for GCP Free Tier
-- **Low Memory Footprint:** Optimized to run comfortably on a **Google Compute Engine `e2-micro`** instance (1GB RAM).
-- **In-Memory Cache Capping:** Added strict limits to `historical_cache` and `NewsStore` to prevent memory exhaustion (OOM).
-- **Async Concurrency:** Removed redundant `threading.Locks` and moved all store updates to the main `asyncio` event loop for better performance.
-- **Hydration Pipeline:** Standardized endpoint for synchronized data loading, technical analysis, and AI intelligence synthesis.
-- **Multimodal AI Reasoning:** Integrated Gemini 2.5 Flash for visual chart analysis and narrative reasoning.
-- **Single-Container Deployment:** Combined FastAPI and Streamlit into a single Docker image to minimize resource overhead.
+### 📸 Telegram Bot & Market AI
+Live global market tracking via Telegram with multimodal insight synthesis.
 
-## 🚀 Quick Start (Docker)
+## 🚀 Key Features
+- **Real-time Feeds**: Live prices from Finnhub & Yahoo Finance.
+- **Telegram Interface**: Access all features directly from your phone.
+- **Multimodal AI**: Technical chart analysis via Gemini 2.0 Flash.
+- **Market Intelligence**: Automated news synthesis and interactive analyst chat.
 
-1. **Clone and Setup Environment:**
-   ```bash
-   git clone https://github.com/Anju982/MARKET-TRACKER.git
-   cd MARKET-TRACKER
-   cp .env.example .env
-   # Edit .env and add your FinHubAPI key
-   ```
+## 🛠️ Quick Start
+1. **Env Setup**: Copy `.env.example` to `.env` and fill in:
+   - `TELEGRAM_BOT_TOKEN`
+   - `GEMINI_API_KEY`
+   - `FinHubAPI`
+2. **Install**: `pip install -r requirements.txt`
+3. **Run**: `./start.sh` (Starts the FastAPI backend & Telegram Bot)
 
 2. **Run with Docker Compose:**
    ```bash

@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 
 from config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
 from PricesStore import PricesStore
-from WebSocket import WebSocketManager
+from PricesStore import PricesStore
 from NewsStore import NewsStore
 from historical import get_historical_prices
 from intelligence import get_intelligence_engine
@@ -40,21 +40,7 @@ finhub_api_key = os.getenv("FinHubAPI")
 price_store = PricesStore()
 news_store = NewsStore(api_token=finhub_api_key)
 
-# WebSocket symbols
-ws_symbols = [
-    s for s in SYMBOL_MAP.keys()
-    if (s.startswith("OANDA:") or s.startswith("BINANCE:"))
-    and s not in WS_EXCLUDED_SYMBOLS
-]
-# Yahoo-polled symbols (All symbols are polled as backup/fallback)
-yahoo_symbols = list(SYMBOL_MAP.keys())
-
-websocket_manager = WebSocketManager(
-    symbols=ws_symbols,
-    store=price_store,
-    FINNHUB_TOKEN=finhub_api_key,
-    excluded_symbols=WS_EXCLUDED_SYMBOLS,
-)
+# WebSocket symbols (no longer used for real-time background)
 
 # ── Caches ──────────────────────────────────────────────────────────────────
 historical_cache = {}
@@ -114,6 +100,9 @@ async def yahoo_poller_task():
             try:
                 data = await loop.run_in_executor(None, get_current_yahoo_price, sym)
                 if data:
+                    # Log successful polls for debugging occasionally
+                    if sym == "OANDA:XAU_USD":
+                        logger.debug(f"[Poller] Successful poll for GOLD: {data['p']} at {data['t']}")
                     price_store.update(raw_symbol=sym, price=data["p"], volume=data["v"], ts_ms=data["t"])
             except Exception as e:
                 logger.error(f"Failed to poll {sym}: {e}")
@@ -179,13 +168,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Failed to start Telegram Bot: {e}")
 
-    loop = asyncio.get_running_loop()
-    websocket_manager.start(loop)
-    news_task = asyncio.create_task(news_fetcher_task())
-    cleanup_task = asyncio.create_task(cache_cleanup_task())
-    yahoo_task = asyncio.create_task(yahoo_poller_task())
+    # websocket_manager.start(loop)  # Removed for on-demand
+    # news_task = asyncio.create_task(news_fetcher_task()) # Removed for on-demand
+    # cleanup_task = asyncio.create_task(cache_cleanup_task()) # Removed for on-demand
+    # yahoo_task = asyncio.create_task(yahoo_poller_task()) # Removed for on-demand
     
-    logger.info("Background tasks active. Yielding control to FastAPI.")
+    logger.info("Application initialized. Telegram Bot active. Background polling disabled.")
     yield
     
     logger.info("Shutting down Application...")
@@ -199,9 +187,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error during bot shutdown: {e}")
 
-    await websocket_manager.stop()
-    for task in [news_task, cleanup_task, yahoo_task]:
-        task.cancel()
+    # await websocket_manager.stop() # Removed
     logger.info("Shutdown complete.")
 
 # ── FastAPI App ─────────────────────────────────────────────────────────────
@@ -212,7 +198,7 @@ app = FastAPI(
 )
 
 # CORS Configuration
-allowed_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:8501").split(",")
+allowed_origins = os.getenv("ALLOWED_ORIGINS", "").split(",")
 
 app.add_middleware(
     CORSMiddleware,
