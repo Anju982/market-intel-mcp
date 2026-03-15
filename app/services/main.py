@@ -11,21 +11,21 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
-from PricesStore import PricesStore
-from PricesStore import PricesStore
-from NewsStore import NewsStore
-from historical import get_historical_prices
-from intelligence import get_intelligence_engine
-from vision_agent import get_vision_agent
-import technical
+from app.config.config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
+from app.internal.PricesStore import PricesStore
+from app.internal.NewsStore import NewsStore
+from app.core.historical import get_historical_prices
+from app.core.intelligence import get_intelligence_engine
+from app.core.vision_agent import get_vision_agent
+from app.core.WebSocket import WebSocketManager
+from app.core import technical
 from fastapi.staticfiles import StaticFiles
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
-from telegram_bot import (
-    hello_command, price_command, start_command, 
-    news_command, intel_command, analyze_command, 
-    vision_command, chat_command, help_command
+from app.bot.telegram_bot import (
+    hello_command, start_command, help_command, price_command,
+    news_command, intel_command, analyze_command, vision_command,
+    chart_command, chat_command, resolve_command
 )
 
 # ── Logging Setup ───────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ RANGE_MAP = {
 import yfinance as yf
 def get_current_yahoo_price(symbol: str) -> Optional[Dict]:
     """Fetch current price via yfinance. Runs in executor."""
-    from historical import YFINANCE_TICKERS
+    from app.core.historical import YFINANCE_TICKERS
     ticker = YFINANCE_TICKERS.get(symbol, symbol)
     try:
         t = yf.Ticker(ticker)
@@ -151,7 +151,9 @@ async def lifespan(app: FastAPI):
     tg_app.add_handler(CommandHandler("intel", intel_command))
     tg_app.add_handler(CommandHandler("analyze", analyze_command))
     tg_app.add_handler(CommandHandler("vision", vision_command))
+    tg_app.add_handler(CommandHandler("chart", chart_command))
     tg_app.add_handler(CommandHandler("chat", chat_command))
+    tg_app.add_handler(CommandHandler("resolve", resolve_command))
 
     # Error Handler
     tg_app.add_error_handler(error_handler)
@@ -159,6 +161,7 @@ async def lifespan(app: FastAPI):
     # Start Telegram polling
     tg_app.bot_data["price_store"] = price_store
     tg_app.bot_data["news_store"] = news_store
+    tg_app.bot_data["ws_manager"] = WebSocketManager(finhub_api_key)
     
     try:
         await tg_app.initialize()
@@ -465,5 +468,5 @@ async def health():
     return {
         "status": "ok",
         "tracked_symbols": len(SYMBOL_MAP),
-        "ws_active": websocket_manager._task is not None and not websocket_manager._task.done(),
+        "ws_enabled": True,
     }

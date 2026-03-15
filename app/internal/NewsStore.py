@@ -3,7 +3,7 @@ from typing import List, Dict, Optional
 import asyncio
 import logging
 
-from news import fetch_commodity_news_async
+from app.core.news import fetch_commodity_news_async
 
 logger = logging.getLogger(__name__)
 

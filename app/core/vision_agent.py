@@ -11,9 +11,9 @@ import plotly.graph_objects as go
 from google import genai
 from google.genai import types
 
-from historical import get_historical_prices
-from technical import calculate_indicators, add_indicators_to_fig
-from intelligence import get_intelligence_engine
+from app.core.historical import get_historical_prices
+from app.core.technical import calculate_indicators, add_indicators_to_fig
+from app.core.intelligence import get_intelligence_engine
 
 logger = logging.getLogger(__name__)
 
