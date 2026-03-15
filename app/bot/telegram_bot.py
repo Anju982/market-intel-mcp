@@ -6,15 +6,14 @@ from datetime import datetime, timedelta
 import html
 from telegram import Update
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler
-from config import SYMBOL_MAP, CATEGORIES
-from historical import get_historical_prices
-from intelligence import get_intelligence_engine
-from vision_agent import get_vision_agent
-import technical
+from app.config.config import SYMBOL_MAP, CATEGORIES
+from app.core.historical import get_historical_prices, YFINANCE_TICKERS
+from app.core.intelligence import get_intelligence_engine
+from app.core.vision_agent import get_vision_agent
+from app.core import technical
 import pandas as pd
 import re
 import yfinance as yf
-from historical import YFINANCE_TICKERS
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 def format_intelligence(raw_text: str) -> str:

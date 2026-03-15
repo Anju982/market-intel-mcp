@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Dict, Optional, Any
 import logging
 
-from config import SYMBOL_MAP
+from app.config.config import SYMBOL_MAP
 
 logger = logging.getLogger(__name__)
 

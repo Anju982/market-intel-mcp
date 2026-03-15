@@ -11,17 +11,17 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
-from PricesStore import PricesStore
-from NewsStore import NewsStore
-from historical import get_historical_prices
-from intelligence import get_intelligence_engine
-from vision_agent import get_vision_agent
-import technical
+from app.config.config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
+from app.internal.PricesStore import PricesStore
+from app.internal.NewsStore import NewsStore
+from app.core.historical import get_historical_prices
+from app.core.intelligence import get_intelligence_engine
+from app.core.vision_agent import get_vision_agent
+from app.core import technical
 from fastapi.staticfiles import StaticFiles
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
-from telegram_bot import (
+from app.bot.telegram_bot import (
     hello_command, price_command, start_command, 
     news_command, intel_command, analyze_command, 
     vision_command, chart_command, chat_command, help_command
@@ -60,7 +60,7 @@ RANGE_MAP = {
 import yfinance as yf
 def get_current_yahoo_price(symbol: str) -> Optional[Dict]:
     """Fetch current price via yfinance. Runs in executor."""
-    from historical import YFINANCE_TICKERS
+    from app.core.historical import YFINANCE_TICKERS
     ticker = YFINANCE_TICKERS.get(symbol, symbol)
     try:
         t = yf.Ticker(ticker)

@@ -54,7 +54,7 @@ class MarketIntelligence:
         """Fetch news from Finnhub for a symbol."""
         if not self.finhub_api_key:
             return []
-        from news import fetch_symbol_news_async
+        from app.core.news import fetch_symbol_news_async
         return await fetch_symbol_news_async(symbol, self.finhub_api_key)
 
     async def search_news_ddg(self, symbol: str, category: str) -> List[Dict]:
