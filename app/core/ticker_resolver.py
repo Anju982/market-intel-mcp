@@ -3,44 +3,84 @@ import json
 import logging
 import asyncio
 import re
-from typing import Dict, Optional, Any
+import hashlib
+from typing import Dict, Optional, Any, Set
 from google import genai
-from app.config.config import SYMBOL_MAP, CATEGORIES
-from app.core.historical import YFINANCE_TICKERS
+from app.core.ticker_cache import TickerCache
 
 logger = logging.getLogger(__name__)
 
-# ── Manual Alias Rules (from features.md) ──────────────────────────────────
+# ── Manual Alias Rules (Target: ~110 keys) ──────────────────────────────────
 ALIAS_RULES = {
-    "gold": "GOLD", "xau": "GOLD", "auusd": "GOLD",
-    "silver": "SILVER", "xag": "SILVER",
-    "crude": "CRUDE", "oil": "CRUDE", "wti": "CRUDE", "us oil": "CRUDE",
-    "brent": "BRENT", "uk oil": "BRENT",
-    "natural gas": "NATGAS", "nat gas": "NATGAS", "natgas": "NATGAS",
-    "bitcoin": "BTC", "btc": "BTC",
+    # Commodities
+    "gold": "GOLD", "xau": "GOLD", "auusd": "GOLD", "spot gold": "GOLD",
+    "silver": "SILVER", "xag": "SILVER", "auag": "SILVER", "spot silver": "SILVER",
+    "platinum": "PLATINUM", "xpt": "PLATINUM",
+    "palladium": "PALLADIUM", "xpd": "PALLADIUM",
+    "crude": "CRUDE", "oil": "CRUDE", "wti": "CRUDE", "us oil": "CRUDE", "crude oil": "CRUDE",
+    "brent": "BRENT", "uk oil": "BRENT", "brent oil": "BRENT",
+    "natural gas": "NATGAS", "nat gas": "NATGAS", "natgas": "NATGAS", "gas": "NATGAS",
+    "copper": "COPPER", "hg": "COPPER",
+    "wheat": "WHEAT", "corn": "CORN", "soybeans": "SOYBN", "soy": "SOYBN",
+    "sugar": "SUGAR", "coffee": "KC", "cocoa": "CC", "cotton": "CT",
+    
+    # Indices
+    "sp500": "SPX", "s&p": "SPX", "s&p 500": "SPX", "spx": "SPX", "standard and poor": "SPX",
+    "dow": "DJI", "dow jones": "DJI", "djia": "DJI", "industrial average": "DJI",
+    "nasdaq": "NDX", "qqq": "NDX", "ndx": "NDX", "nasdaq 100": "NDX",
+    "russell": "RUT", "russell 2000": "RUT",
+    "vix": "VIX", "volatility index": "VIX", "fear index": "VIX",
+    "dax": "DAX", "ger30": "DAX", "germany 30": "DAX",
+    "ftse": "FTSE", "uk100": "FTSE", "ftse 100": "FTSE",
+    "nifty": "NIFTY", "nifty 50": "NIFTY",
+    "sensex": "SENSEX",
+    "nikkei": "N225", "nikkei 225": "N225",
+    "hang seng": "HSI", "hsi": "HSI",
+    
+    # Crypto
+    "bitcoin": "BTC", "btc": "BTC", "bits": "BTC",
     "ethereum": "ETH", "eth": "ETH", "ether": "ETH",
     "solana": "SOL", "sol": "SOL",
     "ripple": "XRP", "xrp": "XRP",
-    "sp500": "SPX", "s&p": "SPX", "s&p 500": "SPX", "spx": "SPX",
-    "dow": "DJI", "dow jones": "DJI", "djia": "DJI",
-    "nasdaq": "NDX", "qqq": "NDX", "ndx": "NDX",
-    "apple": "AAPL",
-    "tesla": "TSLA",
-    "nvidia": "NVDA",
-    "microsoft": "MSFT",
-    "amazon": "AMZN",
+    "cardano": "ADA", "ada": "ADA",
+    "polkadot": "DOT", "dot": "DOT",
+    "dogecoin": "DOGE", "doge": "DOGE",
+    "chainlink": "LINK", "link": "LINK",
+    "polygon": "MATIC", "matic": "MATIC",
+    "litecoin": "LTC", "ltc": "LTC",
+    "shiba": "SHIB", "shib": "SHIB", "shiba inu": "SHIB",
+    "avalanche": "AVAX", "avax": "AVAX",
+    "uniswap": "UNI", "uni": "UNI",
+    "cosmos": "ATOM", "atom": "ATOM",
+    "stellar": "XLM", "xlm": "XLM",
+    "monero": "XMR", "xmr": "XMR",
+    "ampleforth": "AMPL", "ampl": "AMPL",
+    
+    # Equities
+    "apple": "AAPL", "macintosh": "AAPL",
+    "tesla": "TSLA", "musk": "TSLA",
+    "nvidia": "NVDA", "nvdia": "NVDA",
+    "microsoft": "MSFT", "msft": "MSFT",
+    "amazon": "AMZN", "amz": "AMZN",
     "google": "GOOGL", "alphabet": "GOOGL",
     "meta": "META", "facebook": "META",
+    "netflix": "NFLX",
+    "tsmc": "TSM", "taiwan semi": "TSM",
+    "saudi aramco": "2222.SR", "aramco": "2222.SR",
+    "berkshire": "BRK-B", "warren buffett": "BRK-B",
+    
+    # Forex
     "euro": "EURUSD", "eur": "EURUSD",
     "pound": "GBPUSD", "gbp": "GBPUSD", "sterling": "GBPUSD",
     "yen": "USDJPY", "jpy": "USDJPY",
+    "swissy": "USDCHF", "chf": "USDCHF",
+    "loonie": "USDCAD", "cad": "USDCAD",
+    "aussie": "AUDUSD", "aud": "AUDUSD",
+    "kiwi": "NZDUSD", "nzd": "NZDUSD",
     "dollar index": "DXY", "dxy": "DXY",
 }
 
-# ── Reverse Lookup for Display & YF Tickers ────────────────────────────────
-# features.md suggests some tickers that might not be in our current SYMBOL_MAP/YFINANCE_TICKERS.
-# We'll build a resolution table based on what we have in config.py and features.md.
-
+# ── Non-obvious mappings ───────────────────────────────────────────────────
 RESOLVED_TABLE = {
     "GOLD": {"display": "XAUUSD", "yf": "GC=F", "fh": "OANDA:XAU_USD"},
     "SILVER": {"display": "XAGUSD", "yf": "SI=F", "fh": "OANDA:XAG_USD"},
@@ -49,29 +89,77 @@ RESOLVED_TABLE = {
     "CRUDE": {"display": "USOIL", "yf": "CL=F", "fh": "OANDA:WTICO_USD"},
     "BRENT": {"display": "UKOIL", "yf": "BZ=F", "fh": "OANDA:BCO_USD"},
     "NATGAS": {"display": "NATGAS", "yf": "NG=F", "fh": "OANDA:NATGAS_USD"},
-    "BTC": {"display": "BTCUSD", "yf": "BTC-USD", "fh": "BINANCE:BTCUSDT"},
-    "ETH": {"display": "ETHUSD", "yf": "ETH-USD", "fh": "BINANCE:ETHUSDT"},
-    "SOL": {"display": "SOLUSD", "yf": "SOL-USD", "fh": "BINANCE:SOLUSDT"},
-    "XRP": {"display": "XRPUSD", "yf": "XRP-USD", "fh": "BINANCE:XRPUSDT"},
-    "BNB": {"display": "BNBUSD", "yf": "BNB-USD", "fh": "BINANCE:BNBUSDT"},
     "SPX": {"display": "SPX500", "yf": "^GSPC", "fh": "OANDA:SPX500_USD"},
     "DJI": {"display": "DJ30", "yf": "^DJI", "fh": "OANDA:US30_USD"},
     "NDX": {"display": "NAS100", "yf": "^IXIC", "fh": "OANDA:NAS100_USD"},
-    "VIX": {"display": "VIX", "yf": "^VIX", "fh": ""},
-    "EURUSD": {"display": "EURUSD", "yf": "EURUSD=X", "fh": "OANDA:EUR_USD"},
-    "GBPUSD": {"display": "GBPUSD", "yf": "GBPUSD=X", "fh": "OANDA:GBP_USD"},
-    "USDJPY": {"display": "USDJPY", "yf": "JPY=X", "fh": "OANDA:USD_JPY"},
+    "DAX": {"display": "DE30", "yf": "^GDAXI", "fh": "OANDA:DE30_EUR"},
+    "FTSE": {"display": "UK100", "yf": "^FTSE", "fh": "OANDA:UK100_GBP"},
+    "NIFTY": {"display": "NIFTY 50", "yf": "^NSEI", "fh": ""},
+    "SENSEX": {"display": "SENSEX", "yf": "^BSESN", "fh": ""},
     "DXY": {"display": "DXY", "yf": "DX-Y.NYB", "fh": ""},
-    "AAPL": {"display": "AAPL", "yf": "AAPL", "fh": "AAPL"},
-    "TSLA": {"display": "TSLA", "yf": "TSLA", "fh": "TSLA"},
-    "NVDA": {"display": "NVDA", "yf": "NVDA", "fh": "NVDA"},
-    "MSFT": {"display": "MSFT", "yf": "MSFT", "fh": "MSFT"},
-    "AMZN": {"display": "AMZN", "yf": "AMZN", "fh": "AMZN"},
-    "GOOGL": {"display": "GOOGL", "yf": "GOOGL", "fh": "GOOGL"},
-    "META": {"display": "META", "yf": "META", "fh": "META"},
+    "VIX": {"display": "VIX", "yf": "^VIX", "fh": ""},
 }
 
-# ── Resolver Class ──────────────────────────────────────────────────────────
+# ── Known Crypto Symbols (~50) ──────────────────────────────────────────────
+KNOWN_CRYPTO_SYMS = {
+    "BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "DOGE", "LINK", "MATIC", "LTC",
+    "SHIB", "AVAX", "UNI", "ATOM", "XLM", "XMR", "AMPL", "ALGO", "NEAR", "BCH",
+    "VET", "ICP", "FIL", "TRX", "ETC", "XBT", "LUNA", "FTT", "HBAR", "EGLD",
+    "MANA", "SAND", "AXS", "THETA", "FTM", "GRT", "AAVE", "MKR", "CAKE", "STX",
+    "RUNE", "ZEC", "KAVA", "ONE", "ENJ", "CELO", "LRC", "AR", "BAT", "ANKR",
+    "PEPE", "WIF", "BONK", "JUP", "TIA", "SEI", "INJ", "OP", "ARB", "LDO"
+}
+
+def _derive_tickers(symbol: str, category: Optional[str] = None) -> dict:
+    """Programmatically constructs yf/fh from a symbol."""
+    upper_sym = symbol.upper()
+    
+    # 1. In RESOLVED_TABLE (highest priority)
+    if upper_sym in RESOLVED_TABLE:
+        return RESOLVED_TABLE[upper_sym]
+        
+    # 2. Crypto Detection
+    if category == "crypto" or upper_sym in KNOWN_CRYPTO_SYMS:
+        return {
+            "display": f"{upper_sym}USD",
+            "yf": f"{upper_sym}-USD",
+            "fh": f"BINANCE:{upper_sym}USDT"
+        }
+        
+    # 3. Forex Detection
+    if category == "forex" or (len(upper_sym) == 6 and upper_sym.isalpha()):
+        # Basic pair derivation: EURUSD -> OANDA:EUR_USD
+        if len(upper_sym) == 6:
+            cur1 = upper_sym[:3]
+            cur2 = upper_sym[3:]
+            return {
+                "display": upper_sym,
+                "yf": f"{upper_sym}=X",
+                "fh": f"OANDA:{cur1}_{cur2}"
+            }
+        # If it's just EUR but category is forex, we might want to default to USD pair
+        if len(upper_sym) == 3:
+            return {
+                "display": f"{upper_sym}USD",
+                "yf": f"{upper_sym}USD=X",
+                "fh": f"OANDA:{upper_sym}_USD"
+            }
+            
+    # 4. Indices (limited heuristic)
+    if category == "index":
+        # Check for common prefixes or known indices
+        return {
+            "display": upper_sym,
+            "yf": f"^{upper_sym}",
+            "fh": upper_sym # Many indices don't have free real-time on Finnhub
+        }
+        
+    # 5. Default: Equity
+    return {
+        "display": upper_sym,
+        "yf": upper_sym,
+        "fh": upper_sym
+    }
 
 class TickerResolver:
     def __init__(self, gemini_api_key: Optional[str] = None):
@@ -81,42 +169,63 @@ class TickerResolver:
             self.model_id = 'gemini-2.5-flash'
         else:
             self.client = None
-            logger.warning("Gemini API key not found in TickerResolver. LLM resolution disabled.")
+            logger.warning("Gemini API key not found. LLM resolution disabled.")
+            
+        self.cache = TickerCache()
 
     def normalize_input(self, text: str) -> str:
-        """Normalize input: lowercase, strip punctuation, collapse whitespace."""
-        text = text.lower()
-        text = re.sub(r'[^\w\s]', '', text)
-        text = re.sub(r'\s+', ' ', text).strip()
+        text = text.lower().strip()
+        text = re.sub(r'[^\w\s\.\-&]', '', text)
         return text
 
     async def resolve(self, user_input: str) -> Dict[str, Any]:
-        """Main entry point for resolution."""
         normalized = self.normalize_input(user_input)
         
-        # 1. Check exact alias rules
+        # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
-            return self._build_response(key, "high", "alias")
-
-        # 2. Check canonical keys in RESOLVED_TABLE (case-insensitive)
-        for key in RESOLVED_TABLE:
-            if normalized == key.lower():
-                return self._build_response(key, "high", "exact")
-
-        # 3. LLM Fallback
+            result = self._build_response_from_key(key, "high", "alias")
+            self.cache.store(user_input, result)
+            return result
+            
+        # 2. RESOLVED_TABLE exact key match
+        upper_norm = normalized.upper()
+        if upper_norm in RESOLVED_TABLE:
+            result = self._build_response_from_key(upper_norm, "high", "exact_table")
+            self.cache.store(user_input, result)
+            return result
+            
+        # 3. Vector cache search
+        try:
+            loop = asyncio.get_running_loop()
+            cached = await loop.run_in_executor(None, self.cache.search, normalized)
+            if cached:
+                return cached
+        except Exception as e:
+            logger.warning(f"Cache search failed: {e}")
+            
+        # 4. Dynamic symbol shortcut
+        if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
+            result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
+            self.cache.store(user_input, result)
+            return result
+            
+        # 5. Gemini LLM fallback
         if self.client:
-            return await self._resolve_with_gemini(user_input)
+            result = await self._resolve_with_gemini(user_input)
+            if result.get("key"):
+                self.cache.store(user_input, result)
+                return result
 
         return self._build_failed_response(user_input)
 
-    def _build_response(self, key: str, confidence: str, matched_via: str) -> Dict[str, Any]:
-        data = RESOLVED_TABLE.get(key, {"display": key, "yf": key, "fh": key})
+    def _build_response_from_key(self, key: str, confidence: str, matched_via: str, category: Optional[str] = None) -> Dict[str, Any]:
+        derived = _derive_tickers(key, category)
         return {
             "key": key,
-            "display": data.get("display", key),
-            "yf": data.get("yf", key),
-            "fh": data.get("fh", key),
+            "display": derived["display"],
+            "yf": derived["yf"],
+            "fh": derived["fh"],
             "confidence": confidence,
             "matched_via": matched_via
         }
@@ -129,47 +238,52 @@ class TickerResolver:
             "fh": None,
             "confidence": "none",
             "matched_via": "failed",
-            "suggestion": "Did you mean: gold, crude, btc?"
+            "suggestion": "Try a known symbol (e.g. BTC, AAPL, GOLD) or a full name (e.g. 'chainlink')."
         }
 
     async def _resolve_with_gemini(self, user_input: str) -> Dict[str, Any]:
-        """Uses Gemini to infer the ticker based on features.md instructions."""
         prompt = f"""
-You are a financial ticker resolver. Your ONLY job is to convert user-provided text into a single canonical ticker key.
+You are a financial ticker resolver. Your job is to identify the asset from natural language.
+User query: "{user_input}"
 
-## Known Symbols
-{json.dumps(RESOLVED_TABLE, indent=2)}
+Rules:
+1. Identify the canonical symbol (e.g. "LINK", "AMPL", "TSM").
+2. Determine category (crypto, equity, commodity, forex, index).
+3. Return ONLY JSON: {{"symbol": "SYM", "category": "CAT", "confidence": "high/medium/low"}}
+4. If unknown, return {{"symbol": null, "confidence": "none"}}.
 
-## Rules
-1. Return ONLY valid JSON in this format:
-{{
-  "key": "GOLD",
-  "display": "XAUUSD",
-  "yf": "GC=F",
-  "fh": "OANDA:XAU_USD",
-  "confidence": "medium",
-  "matched_via": "inferred"
-}}
-2. If you cannot resolve, return key: null.
-3. matched_via should be 'inferred' or 'fuzzy'.
-4. Do not explain.
-
-USER INPUT: "{user_input}"
+Symbol Examples:
+- "Chainlink" -> "LINK"
+- "TSM Company" -> "TSM"
+- "Gold price" -> "GOLD"
 """
         try:
-            response = await asyncio.to_thread(
-                self.client.models.generate_content,
-                model=self.model_id,
-                contents=prompt,
-                config=genai.types.GenerateContentConfig(
-                    response_mime_type="application/json"
+            loop = asyncio.get_running_loop()
+            response = await loop.run_in_executor(
+                None, 
+                lambda: self.client.models.generate_content(
+                    model=self.model_id,
+                    contents=prompt,
+                    config=genai.types.GenerateContentConfig(response_mime_type="application/json")
                 )
             )
             data = json.loads(response.text)
-            return data
+            symbol = data.get("symbol")
+            if symbol:
+                return self._build_response_from_key(
+                    symbol.upper(), 
+                    data.get("confidence", "medium"), 
+                    "gemini_llm",
+                    category=data.get("category", "").lower()
+                )
         except Exception as e:
-            logger.error(f"Gemini ticker resolution error: {e}")
-            return self._build_failed_response(user_input)
+            logger.error(f"Gemini resolution error: {e}")
+            
+        return self._build_failed_response(user_input)
+
+    def invalidate_cache(self, key: str) -> int:
+        """Remove all cache entries for a canonical key. Returns count deleted."""
+        return self.cache.invalidate(key)
 
 # Singleton
 _resolver: Optional[TickerResolver] = None
