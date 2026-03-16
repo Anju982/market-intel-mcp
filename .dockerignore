@@ -1,0 +1,34 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+venvcomodity/
+
+# Project Specific
+data/
+.gemini_security/
+test_charts/
+.env
+.env.example
+*.md
+TICKER_RESOLVER_INSTRUCTIONS.md
+tests/
+test/
+
+# IDEs
+.idea/
+.vscode/
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
