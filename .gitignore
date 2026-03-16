@@ -157,5 +157,7 @@ cython_debug/
 # VS Code
 .vscode/
 
-# Local Vector Cache
+# Local Storage & Cache
 data/
+.gemini_security/
+test_charts/

@@ -3,9 +3,9 @@ version: "3.8"
 services:
   commodity-tracker:
     build: .
+    env_file: .env
     ports:
       - "8000:8000"
-      - "8501:8501"
-    environment:
-      - FinHubAPI=${FinHubAPI}
+    volumes:
+      - ./data:/app/data
     restart: always

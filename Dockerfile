@@ -4,29 +4,29 @@ FROM python:3.10-slim
 # Set working directory
 WORKDIR /app
 
-# Install system dependencies (needed for some Python libraries)
+# Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements file
+# Copy requirements first for better caching
 COPY requirements.txt .
-
-# Install Python dependencies
-# --no-cache-dir reduces image size
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the rest of the application code
+# Copy the application code
 COPY . .
+
+# Create data directory for persistence
+RUN mkdir -p /app/data && chmod 777 /app/data
 
 # Ensure the start script is executable
 RUN chmod +x start.sh
 
-# Expose ports for FastAPI (8000) and Streamlit (8501)
+# Expose FastAPI port
 EXPOSE 8000
-EXPOSE 8501
 
-# Set environment variables (placeholders - user should provide real values in GCP)
+# Set environment variables
 ENV PYTHONUNBUFFERED=1
 
 # Run the start script

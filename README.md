@@ -7,9 +7,24 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 
 ## 🚀 Key Features
 - **Real-time Feeds**: Live prices from Finnhub & Yahoo Finance.
-- **Telegram Interface**: Access all features directly from your phone.
+- **Natural Language Ticker Resolution**: Supports queries like `/price natural gas` or `saudi aramco` via a smart resolver with Gemini fallback and ChromaDB vector caching.
+- **Telegram Interface**: Comprehensive suite of commands for market data and analysis.
 - **Multimodal AI**: Technical chart analysis via Gemini 2.0 Flash.
 - **Market Intelligence**: Automated news synthesis and interactive analyst chat.
+
+## 🤖 Bot Commands
+- `/price <asset>` - Get real-time price and summary.
+- `/news <asset>` - Fetch latest news articles.
+- `/intel <asset>` - Generate AI market intelligence synthesis.
+- `/analyze <asset>` - Detailed technical and fundamental analysis.
+- `/vision <asset>` - Multimodal AI analysis of technical charts.
+- `/chart <asset>` - Generate a high-resolution technical chart.
+- `/chat <query>` - Interactive chat with the Market AI Analyst.
+- `/resolve <name>` - Test the ticker resolution logic.
+- `/calendar` - View upcoming economic events.
+- `/dividends <asset>` - Check dividend history and yield.
+- `/sentiment <asset>` - Analyze market sentiment signals.
+- `/movers` - List top market gainers and losers.
 
 ## 🛠️ Quick Start
 1. **Env Setup**: Copy `.env.example` to `.env` and fill in:
@@ -48,17 +63,21 @@ The best way to run this for free 24/7 is on a **Google Compute Engine `e2-micro
 ## 🛠 Project Structure
 
 - **`main.py`**: Optimized FastAPI backend managing API endpoints, background tasks, and the `/api/hydrate` orchestration pipeline.
-- **`app.py`**: Streamlit frontend with a unified historical overview and real-time market dashboard.
+- **`app/bot/telegram_bot.py`**: Implementation of the Telegram bot interface and command handlers.
+- **`app/core/ticker_resolver.py`**: Smart ticker resolution with alias rules, dynamic derivation, and LLM fallback.
+- **`app/core/ticker_cache.py`**: Local ChromaDB vector cache for instant ticker resolution.
 - **`PricesStore.py`**: In-memory store for live market prices.
 - **`WebSocket.py`**: Persistent WebSocket connection to Finnhub.
-- **`news.py` & `NewsStore.py`**: Fetches and manages real-time news articles with a 50-article limit.
+- **`news.py` & `NewsStore.py`**: Fetches and manages real-time news articles.
 - **`historical.py`**: Fetches historical data using Yahoo Finance.
 - **`technical.py`**: Computes and visualizes technical indicators.
-- **`intelligence.py`**: Synthesizes market signals, news, and macro factors using LLMs.
+- **`intelligence.py`**: Synthesizes market signals, news, and macro factors using Gemini.
 - **`vision_agent.py`**: Automated chart generation and multimodal vision reasoning via Gemini.
-- **`config.py`**: Constants like `SYMBOL_MAP` and `CATEGORIES`.
 
 ## 🛠 Tech Stack
 - **Backend:** FastAPI, `websockets`, `yfinance`.
-- **Frontend:** Streamlit, `plotly`, `streamlit-autorefresh`.
+- **Bot Framework:** `python-telegram-bot`.
+- **AI Models:** Gemini 2.0 Flash / 1.5 Pro.
+- **Vector Database:** ChromaDB (for ticker caching).
+- **Frontend:** Streamlit, `plotly`.
 - **Infrastructure:** Docker, GCP (e2-micro).
