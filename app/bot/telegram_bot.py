@@ -14,6 +14,7 @@ from app.core.vision_agent import get_vision_agent
 from app.core import technical
 from app.core.ticker_resolver import get_ticker_resolver
 from app.core.WebSocket import WebSocketManager
+from app.core import yfinance as yf_core
 
 import pandas as pd
 import re
@@ -86,15 +87,19 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = (
         f"Hi {user}! Welcome to the Commodity Price Tracker Bot.\n\n"
         "Commands:\n"
-        "/price <symbol> - Get real-time data\n"
-        "/news - Latest market news\n"
-        "/intel <symbol> - Market Intelligence report\n"
-        "/analyze <symbol> - Technical analysis summary\n"
-        "/vision <symbol> - AI Visual analysis (chart + reasoning)\n"
-        "/chart <symbol> - Historical price chart with technicals\n"
-        "/chat <symbol> <query> - Chat about a specific asset\n"
-        "/resolve <query> - Check how the bot interprets a symbol\n"
-        "/help - Show all commands"
+        "/price <symbol>      - Get real-time data\n"
+        "/news [symbol]       - Market news (optional: ticker-specific)\n"
+        "/intel <symbol>      - Market Intelligence report\n"
+        "/analyze <symbol>    - Technical analysis summary\n"
+        "/vision <symbol>     - AI Visual analysis (chart + reasoning)\n"
+        "/chart <symbol>      - Historical price chart with technicals\n"
+        "/chat <symbol> <q>   - Chat about a specific asset\n"
+        "/resolve <query>     - Check how the bot interprets a symbol\n"
+        "/calendar <symbol>   - Upcoming earnings & dividend dates\n"
+        "/dividends <symbol>  - Historical dividend payouts\n"
+        "/sentiment <symbol>  - Analyst buy/sell/hold ratings\n"
+        "/movers [type]       - Top gainers, losers, or most active\n"
+        "/help                - Show all commands"
     )
     await update.effective_message.reply_text(message)
 
@@ -143,37 +148,81 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.warning(f"[price_command] Finnhub WS failed for {finnhub_ticker}: {e}")
 
     # ── 2. Fallback to Yahoo Finance ──────────────────────────────────────────
+    extended_info = {}
     if price is None:
         try:
             loop = asyncio.get_running_loop()
-
-            def fetch_yf():
-                t = yf.Ticker(yahoo_ticker)
-                info = t.fast_info
-                p = getattr(info, "last_price", None) or getattr(info, "regular_market_price", None)
-                if p is None:
-                    h = t.history(period="1d")
-                    p = float(h["Close"].iloc[-1]) if not h.empty else None
-                return p
-
-            price = await loop.run_in_executor(None, fetch_yf)
-            if price is not None:
+            extended_info = await loop.run_in_executor(None, yf_core.get_ticker_info, yahoo_ticker)
+            if extended_info:
+                price = extended_info.get("last_price")
                 source = "Yahoo Finance"
         except Exception as e:
             logger.warning(f"[price_command] Yahoo Finance failed for {yahoo_ticker}: {e}")
+    else:
+        # If we got price from Finnhub, still try to get extended info for market cap etc.
+        try:
+            loop = asyncio.get_running_loop()
+            extended_info = await loop.run_in_executor(None, yf_core.get_ticker_info, yahoo_ticker)
+        except Exception as e:
+            logger.warning(f"[price_command] Yahoo extended info fetch failed: {e}")
 
     # ── 3. Reply ──────────────────────────────────────────────────────────────
     if price is not None:
+        prev_close = extended_info.get("previous_close")
+        mkt_cap = extended_info.get("market_cap")
+        currency = extended_info.get("currency", "")
+        change_pct = extended_info.get("change_pct")
+        
+        arrow = "🟢" if (change_pct or 0) >= 0 else "🔴"
+        change_str = f"{arrow} <code>{change_pct:+.2f}%</code>" if change_pct is not None else "N/A"
+        
+        cap_val = f"{mkt_cap / 1e9:.2f}B" if mkt_cap and mkt_cap > 1e9 else f"{mkt_cap / 1e6:.2f}M" if mkt_cap else "N/A"
+        cap_str = f"<code>{cap_val} {currency}</code>"
+        
         source_line = "⚡ <i>Finnhub (live)</i>" if source == "Finnhub" else "📡 <i>Yahoo Finance (fallback)</i>"
-        await update.effective_message.reply_html(
+        
+        msg = (
             f"<b>📊 ═══ {actual_symbol} ═══</b>\n"
-            f"💰 Price: <code>{price:.4f}</code>\n"
+            f"💰 Price: <code>{price:.4f} {currency}</code>\n"
+            f"📉 Change: {change_str}\n"
+            f"🏦 Mkt Cap: {cap_str}\n"
             f"{source_line}"
         )
+        await update.effective_message.reply_html(msg)
     else:
         await update.effective_message.reply_text(f"❓ Could not fetch price for {actual_symbol} from any source.")
 
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # ── NEW: if a ticker is provided, fetch ticker-specific news ──────────
+    if context.args:
+        resolver = get_ticker_resolver()
+        resolution = await resolver.resolve(context.args[0])
+        
+        if resolution["key"]:
+            yahoo_ticker = resolution["yf"]
+            actual_symbol = resolution["display"]
+            
+            await update.effective_message.reply_text(f"🔄 Fetching news for {actual_symbol}...")
+            
+            loop = asyncio.get_running_loop()
+            articles = await loop.run_in_executor(None, yf_core.get_ticker_news, yahoo_ticker)
+            
+            if not articles:
+                await update.effective_message.reply_text(f"No recent news found for {actual_symbol}.")
+                return
+
+            msg = f"<b>📰 ═══ NEWS: {actual_symbol} ═══</b>\n\n"
+            for a in articles:
+                title = html.escape(a.get("title", "No title"))
+                url = a.get("link", "#")
+                pub = html.escape(a.get("publisher", ""))
+                msg += f"• <a href='{url}'>{title}</a>\n"
+                msg += f"  <i>{pub}</i>\n\n"
+                
+            await update.effective_message.reply_html(msg, disable_web_page_preview=True)
+            return
+
+    # ── EXISTING: general market news from news_store ─────────────────────
     news_store = context.application.bot_data.get("news_store")
     if not news_store:
         await update.effective_message.reply_text("News system offline.")
@@ -195,6 +244,154 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         msg += f"  <i>Source: {item['source_name']}</i>\n\n"
     
     await update.effective_message.reply_html(msg, disable_web_page_preview=True)
+
+async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /calendar <symbol>")
+        return
+
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
+
+    await update.effective_message.reply_text(f"📅 Fetching calendar for {actual_symbol}...")
+
+    try:
+        loop = asyncio.get_running_loop()
+        cal = await loop.run_in_executor(None, yf_core.get_ticker_calendar, yahoo_ticker)
+
+        if not cal:
+            await update.effective_message.reply_text("No calendar data available.")
+            return
+
+        def fmt_date(val):
+            if isinstance(val, list) and val:
+                val = val[0]
+            return html.escape(str(val)) if val else "N/A"
+
+        msg = (
+            f"<b>📅 ═══ CALENDAR: {actual_symbol} ═══</b>\n\n"
+            f"📢 Earnings Date:      <code>{fmt_date(cal.get('Earnings Date'))}</code>\n"
+            f"💵 Dividend Date:      <code>{fmt_date(cal.get('Dividend Date'))}</code>\n"
+            f"📌 Ex-Dividend Date:   <code>{fmt_date(cal.get('Ex-Dividend Date'))}</code>\n"
+        )
+        await update.effective_message.reply_html(msg)
+
+    except Exception as e:
+        await update.effective_message.reply_text(f"Calendar error: {str(e)}")
+
+async def dividends_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /dividends <symbol>")
+        return
+
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
+
+    try:
+        loop = asyncio.get_running_loop()
+        divs = await loop.run_in_executor(None, yf_core.get_ticker_dividends, yahoo_ticker)
+
+        if divs is None or divs.empty:
+            await update.effective_message.reply_text(f"No dividend history for {actual_symbol}.")
+            return
+
+        lines = [f"<b>💵 ═══ DIVIDENDS: {actual_symbol} ═══</b>\n"]
+        for date, amount in divs.items():
+            lines.append(f"• <code>{date.strftime('%Y-%m-%d')}</code>  →  <code>${amount:.4f}</code>")
+
+        await update.effective_message.reply_html("\n".join(lines))
+
+    except Exception as e:
+        await update.effective_message.reply_text(f"Dividends error: {str(e)}")
+
+async def sentiment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.effective_message.reply_text("Usage: /sentiment <symbol>")
+        return
+
+    resolver = get_ticker_resolver()
+    resolution = await resolver.resolve(context.args[0])
+
+    if not resolution["key"]:
+        await update.effective_message.reply_text(f"❓ Could not resolve '{context.args[0]}'.")
+        return
+
+    actual_symbol = resolution["display"]
+    yahoo_ticker = resolution["yf"]
+
+    try:
+        loop = asyncio.get_running_loop()
+        latest = await loop.run_in_executor(None, yf_core.get_ticker_sentiment, yahoo_ticker)
+
+        if latest is None:
+            await update.effective_message.reply_text(f"No analyst data for {actual_symbol}.")
+            return
+
+        strong_buy = int(latest.get("strongBuy", 0))
+        buy = int(latest.get("buy", 0))
+        hold = int(latest.get("hold", 0))
+        sell = int(latest.get("sell", 0))
+        strong_sell = int(latest.get("strongSell", 0))
+        total = strong_buy + buy + hold + sell + strong_sell or 1
+
+        msg = (
+            f"<b>📊 ═══ ANALYST SENTIMENT: {actual_symbol} ═══</b>\n\n"
+            f"✅ Strong Buy:  <code>{strong_buy}</code>  ({strong_buy/total*100:.0f}%)\n"
+            f"🟢 Buy:         <code>{buy}</code>  ({buy/total*100:.0f}%)\n"
+            f"⚖️ Hold:        <code>{hold}</code>  ({hold/total*100:.0f}%)\n"
+            f"🔴 Sell:        <code>{sell}</code>  ({sell/total*100:.0f}%)\n"
+            f"🛑 Strong Sell: <code>{strong_sell}</code>  ({strong_sell/total*100:.0f}%)\n"
+        )
+        await update.effective_message.reply_html(msg)
+
+    except Exception as e:
+        await update.effective_message.reply_text(f"Sentiment error: {str(e)}")
+
+async def movers_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    m_type = context.args[0] if context.args else "gainers"
+    valid_types = ["most_actives", "gainers", "losers", "undervalued_growth_stocks"]
+    
+    if m_type not in valid_types:
+        await update.effective_message.reply_text(f"Invalid type. Use: {', '.join(valid_types)}")
+        return
+
+    await update.effective_message.reply_text(f"🚀 Fetching top {m_type}...")
+    
+    try:
+        loop = asyncio.get_running_loop()
+        quotes = await loop.run_in_executor(None, yf_core.get_top_movers, m_type)
+
+        if not quotes:
+            await update.effective_message.reply_text("No data available.")
+            return
+
+        title = m_type.replace("_", " ").title()
+        lines = [f"<b>🚀 ═══ TOP {title} ═══</b>\n"]
+        for q in quotes:
+            sym = q.get("symbol", "?")
+            change = q.get("regularMarketChangePercent", 0)
+            price = q.get("regularMarketPrice", 0)
+            lines.append(f"<code>{sym:<6}</code> {price:.2f}  <code>{change:+.2f}%</code>")
+
+        await update.effective_message.reply_html("\n".join(lines))
+
+    except Exception as e:
+        await update.effective_message.reply_text(f"Movers error: {str(e)}")
+
 
 async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
