@@ -12,7 +12,7 @@ from app.core.historical import get_historical_prices, YFINANCE_TICKERS
 from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
 from app.core import technical
-from app.core.ticker_resolver import get_ticker_resolver
+from app.core.ticker_resolver import get_ticker_resolver, get_cached_aliases_display
 from app.core.WebSocket import WebSocketManager
 from app.core import yfinance as yf_core
 
@@ -616,5 +616,12 @@ async def resolve_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     if res.get("suggestion"):
         msg += f"\n💡 {res['suggestion']}"
-        
+
     await update.effective_message.reply_html(msg)
+
+async def aliases_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """
+    Returns the pre-cached, alphabetically sorted alias list to the user.
+    """
+    alias_text = get_cached_aliases_display()
+    await update.effective_message.reply_text(alias_text, parse_mode="Markdown")

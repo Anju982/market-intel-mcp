@@ -7,7 +7,8 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 
 ## 🚀 Key Features
 - **Real-time Feeds**: Live prices from Finnhub & Yahoo Finance.
-- **Natural Language Ticker Resolution**: Supports queries like `/price natural gas` or `saudi aramco` via a smart resolver with Gemini fallback and ChromaDB vector caching.
+- **Natural Language Ticker Resolution**: Supports queries like `/price natural gas` or `saudi aramco` via a smart resolver with **dynamic search discovery**, Gemini fallback, and ChromaDB vector caching.
+- **Dynamic Learning**: The bot automatically "discovers" tickers for brands (e.g., "Sony", "Starbucks") using market search and caches them for future O(1) retrieval.
 - **Telegram Interface**: Comprehensive suite of commands for market data and analysis.
 - **Multimodal AI**: Technical chart analysis via Gemini 2.0 Flash.
 - **Market Intelligence**: Automated news synthesis and interactive analyst chat.
@@ -15,6 +16,7 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 ## 🤖 Bot Commands
 - `/price <asset>` - Get real-time price and summary.
 - `/news <asset>` - Fetch latest news articles.
+- `/aliases` - List all pre-defined and cached market aliases.
 - `/intel <asset>` - Generate AI market intelligence synthesis.
 - `/analyze <asset>` - Detailed technical and fundamental analysis.
 - `/vision <asset>` - Multimodal AI analysis of technical charts.

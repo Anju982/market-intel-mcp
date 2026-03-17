@@ -23,7 +23,9 @@ The Commodity Price Tracker is a real-time dashboard that fetches live market da
    - Check `RESOLVED_TABLE` for canonical mappings.
    - **Vector Cache Hit Check** (ChromaDB).
    - Dynamic ticker derivation (Regex-based).
+   - **Dynamic Market Search Discovery** via `yfinance.Search` for brands/names.
    - **Gemini LLM Fallback** for complex natural language names.
+   - **Alias Display:** Cached alphabetic list of supported aliases for the `/aliases` command.
 4. **`app/core/ticker_cache.py`:** Persistent local ChromaDB storage for ticker resolutions to minimize LLM latency and API costs.
 5. **`PricesStore.py`:** An in-memory, thread-safe data structure holding the latest price updates.
 6. **`intelligence.py`:** `MarketIntelligence` engine that synthesizes market signals via news, metrics, and Gemini.

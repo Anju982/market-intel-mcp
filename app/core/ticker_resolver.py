@@ -78,7 +78,103 @@ ALIAS_RULES = {
     "aussie": "AUDUSD", "aud": "AUDUSD",
     "kiwi": "NZDUSD", "nzd": "NZDUSD",
     "dollar index": "DXY", "dxy": "DXY",
+
+    # Corporate / Brands (New)
+    "whatsapp":     "META",
+    "instagram":    "META",
+    "fb":           "META",
+    "macintosh":    "AAPL",
+    "iphone":       "AAPL",
+    "tim cook":     "AAPL",
+    "youtube":      "GOOGL",
+    "waymo":        "GOOGL",
+    "spacex":       "TSLA",
+    "x.com":        "TSLA",
+    "twitter":      "TSLA",
+
+    # Regional Commodities (New)
+    "uk oil":           "BRENT",
+    "north sea oil":    "BRENT",
+    "us oil":           "CRUDE",
+    "texas light":      "CRUDE",
+
+    # Forex Slang (New)
+    "cable":    "GBPUSD",
+    "fiber":    "EURUSD",
+    "ninja":    "USDJPY",
+
+    # Indices (New)
+    "the dow":      "DJI",
+    "blue chips":   "DJI",
+    "tech 100":     "NDX",
+
+    # Forex Slang (Extended)
+    "cable":    "GBPUSD",
+    "fiber":    "EURUSD",
+    "ninja":    "USDJPY",
+    "gopher":   "USDJPY",
+    "loonie":   "USDCAD",
+    "swissy":   "USDCHF",
+    "aussie":   "AUDUSD",
+    "kiwi":     "NZDUSD",
+    "chunnel":  "EURGBP",
+    "guppy":    "GBPJPY",
+
+    # Commodity & Indices Display Names / Shortcuts
+    "ukoil":            "BRENT",
+    "usoil":            "CRUDE",
+    "xauusd":           "GOLD",
+    "xagusd":           "SILVER",
+    "xptusd":           "PLATINUM",
+    "xpdusd":           "PALLADIUM",
+    "spx500":           "SPX",
+    "dj30":             "DJI",
+    "nas100":           "NDX",
+    "de30":             "DAX",
+    "uk100":            "FTSE",
+
+    # Commodity Slang (Extended)
+    "black gold":       "CRUDE",
+    "texas light":      "CRUDE",
+    "safe haven":       "GOLD",
+    "safehaven":        "GOLD",
+    "safeheaven":       "GOLD",
+    "fear trade":       "GOLD",
+    "dr copper":        "COPPER",
+    "widowmaker":       "NATGAS",
+    "the widowmaker":   "NATGAS",
+
+    # Index Slang (Extended)
+    "fear gauge":   "VIX",
+    "fear index":    "VIX",
+    "the qs":       "NDX",
+    "small caps":   "RUT",
+
+    # Brand Tickers (Extended)
+    "budweiser":    "BUD",
+    "bud":          "BUD",
+    "harley":       "HOG",
+    "kfc":          "YUM",
+    "pizza hut":    "YUM",
+    "taco bell":    "YUM",
+    "petco":        "WOOF",
 }
+
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
+def get_cached_aliases_display() -> str:
+    """
+    Generates and caches a markdown-formatted, alphabetically sorted
+    list of all entries in ALIAS_RULES. Executes only once per runtime.
+    """
+    sorted_aliases = sorted(ALIAS_RULES.items())
+
+    lines = ["📊 **Supported Market Aliases:**\n"]
+    for alias, ticker in sorted_aliases:
+        lines.append(f"• `{alias.title()}` ➔ **{ticker}**")
+
+    return "\n".join(lines)
 
 # ── Non-obvious mappings ───────────────────────────────────────────────────
 RESOLVED_TABLE = {
@@ -210,7 +306,13 @@ class TickerResolver:
             self.cache.store(user_input, result)
             return result
             
-        # 5. Gemini LLM fallback
+        # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
+        search_result = await self._resolve_via_search(normalized)
+        if search_result:
+            self.cache.store(user_input, search_result)
+            return search_result
+
+        # 6. Gemini LLM fallback
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
@@ -218,6 +320,38 @@ class TickerResolver:
                 return result
 
         return self._build_failed_response(user_input)
+
+    async def _resolve_via_search(self, query: str) -> Optional[Dict[str, Any]]:
+        """
+        Uses yfinance.Search to dynamically discover tickers for brand names or names.
+        Sitting between static aliases and LLM fallback.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+            # yfinance.Search is a blocking network call, run in executor
+            search = await loop.run_in_executor(None, lambda: yf.Search(query, max_results=3))
+            
+            if search.quotes:
+                # We pick the first result but attempt to categorize it
+                best = search.quotes[0]
+                symbol = best.get("symbol")
+                if not symbol: return None
+                
+                type_disp = best.get("typeDisp", "").lower()
+                category = None
+                if "crypto" in type_disp: category = "crypto"
+                elif "index" in type_disp: category = "index"
+                elif "currency" in type_disp: category = "forex"
+                
+                return self._build_response_from_key(
+                    symbol.upper(), 
+                    "medium", 
+                    "dynamic_search", 
+                    category=category
+                )
+        except Exception as e:
+            logger.warning(f"Dynamic search discovery failed for '{query}': {e}")
+        return None
 
     def _build_response_from_key(self, key: str, confidence: str, matched_via: str, category: Optional[str] = None) -> Dict[str, Any]:
         derived = _derive_tickers(key, category)
