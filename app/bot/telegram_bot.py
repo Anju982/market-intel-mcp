@@ -390,6 +390,34 @@ async def sentiment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🔴 Sell:        <code>{sell}</code>  ({sell/total*100:.0f}%)\n"
             f"🛑 Strong Sell: <code>{strong_sell}</code>  ({strong_sell/total*100:.0f}%)\n"
         )
+        
+        # News Sentiment
+        articles = await loop.run_in_executor(None, yf_core.get_ticker_news, yahoo_ticker)
+        
+        news_scalar = 0.0
+        if articles:
+            nlp_service = NLPService()
+            tasks = [nlp_service.get_sentiment(a.get("title", "")) for a in articles[:3]]
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            
+            scalars = []
+            for r in results:
+                if isinstance(r, dict):
+                    label = r.get("label")
+                    score = r.get("score", 0.0)
+                    if label == 'positive': scalars.append(1.0 * score)
+                    elif label == 'negative': scalars.append(-1.0 * score)
+                    else: scalars.append(0.0)
+            
+            if scalars:
+                news_scalar = sum(scalars) / len(scalars)
+
+        news_sentiment_label = "Bullish" if news_scalar > 0.3 else "Bearish" if news_scalar < -0.3 else "Neutral"
+        news_sentiment_emoji = "🟢" if news_scalar > 0.3 else "🔴" if news_scalar < -0.3 else "⚖️"
+        
+        msg += f"\n<b>📰 ═══ NEWS SENTIMENT ═══</b>\n"
+        msg += f"{news_sentiment_emoji} {news_sentiment_label} (Score: <code>{news_scalar:.2f}</code>)\n"
+        
         await update.effective_message.reply_html(msg)
 
     except Exception as e:
