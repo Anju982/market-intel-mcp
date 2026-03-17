@@ -15,6 +15,7 @@ from app.core import technical
 from app.core.ticker_resolver import get_ticker_resolver, get_cached_aliases_display
 from app.core.WebSocket import WebSocketManager
 from app.core import yfinance as yf_core
+from app.core.nlp_service import NLPService
 
 import pandas as pd
 import re
@@ -212,12 +213,45 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
 
             msg = f"<b>📰 ═══ NEWS: {actual_symbol} ═══</b>\n\n"
-            for a in articles:
+    
+            # NLP Enrichment
+            nlp_service = NLPService()
+            tasks = []
+            for a in articles[:3]: # Enrich top 3 as per spec
+                tasks.append(nlp_service.get_sentiment(a.get("title", "")))
+                tasks.append(nlp_service.categorize_news(a.get("title", ""), ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"]))
+            
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            
+            sentiments = results[0::2]
+            categories = results[1::2]
+            
+            for i, a in enumerate(articles):
                 title = html.escape(a.get("title", "No title"))
                 url = a.get("link", "#")
                 pub = html.escape(a.get("publisher", ""))
-                msg += f"• <a href='{url}'>{title}</a>\n"
-                msg += f"  <i>{pub}</i>\n\n"
+                
+                enrichment_str = ""
+                if i < 3: # Only show for enriched articles
+                    sentiment = sentiments[i]
+                    category = categories[i]
+                    
+                    if isinstance(sentiment, dict) and isinstance(category, str):
+                        s_label = sentiment.get("label", "neutral")
+                        s_score = sentiment.get("score", 0.0)
+                        
+                        emoji = "⚖️"
+                        if s_label == 'positive' and s_score > 0.7: emoji = "🟢"
+                        if s_label == 'negative' and s_score > 0.7: emoji = "🔴"
+                        
+                        enrichment_str = f"<i>[{category}]</i> {emoji}"
+
+                if i < 15: # Show up to 15 articles
+                     msg += f"• <a href='{url}'>{title}</a> {enrichment_str}\n"
+                     msg += f"  <i>{pub}</i>\n\n"
+
+            if len(articles) > 15:
+                msg += f"\n<i>... and {len(articles) - 15} more articles.</i>"
                 
             await update.effective_message.reply_html(msg, disable_web_page_preview=True)
             return
