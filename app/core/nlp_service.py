@@ -16,3 +16,43 @@ class NLPService:
         self.finbert = "ProsusAI/finbert"
         self.sinbert = "sinhala-nlp/sinhala-sentiment-analysis-sinbert-small"
         self.zero_shot = "facebook/bart-large-mnli"
+
+    async def get_sentiment(self, text: str) -> Dict:
+        """Get financial sentiment using FinBERT."""
+        try:
+            # text_classification returns a list of classification output elements
+            results = await self.client.text_classification(text, model=self.finbert)
+            if results:
+                # Results are typically sorted by score, or we just take the top one
+                return {"label": results[0].label, "score": results[0].score}
+            return {"label": "neutral", "score": 0.0}
+        except Exception as e:
+            logger.error(f"HF Sentiment Error: {e}")
+            return {"label": "error", "score": 0.0}
+
+    async def get_sinhala_sentiment(self, text: str) -> Dict:
+        """Get sentiment for Sinhala text."""
+        try:
+            results = await self.client.text_classification(text, model=self.sinbert)
+            if results:
+                return {"label": results[0].label, "score": results[0].score}
+            return {"label": "neutral", "score": 0.0}
+        except Exception as e:
+            logger.error(f"HF Sinhala Sentiment Error: {e}")
+            return {"label": "error", "score": 0.0}
+
+    async def categorize_news(self, text: str, candidate_labels: List[str]) -> str:
+        """Zero-shot categorization of news."""
+        try:
+            results = await self.client.zero_shot_classification(
+                text, 
+                candidate_labels=candidate_labels, 
+                model=self.zero_shot
+            )
+            if results:
+                # Results are sorted by score descending
+                return results[0].label
+            return "General"
+        except Exception as e:
+            logger.error(f"HF Categorization Error: {e}")
+            return "General"
