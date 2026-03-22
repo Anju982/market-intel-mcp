@@ -98,7 +98,11 @@ async def fetch_commodity_news_async(api_token: str, max_pages: int = 1, since_t
                     if since_timestamp:
                         try:
                             cutoff = datetime.fromisoformat(since_timestamp.replace("Z", "+00:00"))
-                            all_data = [a for a in all_data if datetime.fromisoformat(a['published_at'].replace("Z", "+00:00")) > cutoff]
+                            filtered_data = [a for a in all_data if datetime.fromisoformat(a['published_at'].replace("Z", "+00:00")) > cutoff]
+                            if filtered_data:
+                                return filtered_data
+                            # If no new news since timestamp, return the top few anyway to avoid empty results
+                            return all_data[:10]
                         except ValueError:
                             pass
                     
