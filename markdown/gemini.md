@@ -26,11 +26,12 @@ The Commodity Price Tracker is a real-time dashboard that fetches live market da
    - **Dynamic Market Search Discovery** via `yfinance.Search` for brands/names.
    - **Gemini LLM Fallback** for complex natural language names.
    - **Alias Display:** Cached alphabetic list of supported aliases for the `/aliases` command.
-4. **`app/core/ticker_cache.py`:** Persistent local ChromaDB storage for ticker resolutions to minimize LLM latency and API costs.
-5. **`PricesStore.py`:** An in-memory, thread-safe data structure holding the latest price updates.
-6. **`intelligence.py`:** `MarketIntelligence` engine that synthesizes market signals via news, metrics, and Gemini.
-7. **`vision_agent.py`:** `VisionAgent` that generates technical charts and performs multimodal reasoning using `gemini-2.0-flash`.
-8. **`historical.py`:** Data fetcher for Yahoo Finance historical candles.
+4. **`app/core/ticker_cache.py`**: Persistent local ChromaDB storage for ticker resolutions to minimize LLM latency and API costs.
+5. **`app/core/nlp_service.py`**: A dedicated NLP client using the Hugging Face serverless Inference API. Performs zero-shot categorization and financial sentiment scoring.
+6. **`PricesStore.py`**: An in-memory, thread-safe data structure holding the latest price updates.
+7. **`intelligence.py`**: `MarketIntelligence` engine that synthesizes market signals via news, metrics, and Gemini. Now enriched with NLP labels.
+8. **`vision_agent.py`**: `VisionAgent` that generates technical charts and performs multimodal reasoning using `gemini-2.0-flash`.
+9. **`historical.py`**: Data fetcher for Yahoo Finance historical candles.
 
 ## Future Development Guidelines
 
@@ -39,7 +40,8 @@ When adding features or fixing bugs in this project, adhere to the following rul
 1. **Ticker Resolution:** Always use `TickerResolver.resolve()` for any user-facing asset query. Do not manually map symbols.
 2. **Hydration Sync:** Use the `/api/hydrate` endpoint for new UI sections to ensure data consistency across analysis layers.
 3. **Model Versioning:** Use `gemini-2.0-flash` for high-throughput vision and intelligence tasks.
-4. **Concurrency:** Leverage `asyncio.gather` for independent external API calls (e.g., fetching news + historical data) to maintain low latency.
-5. **Cache Management:** Use `scripts/cache_admin.py` to inspect or invalidate the ticker cache if mappings become stale.
+4. **Concurrency**: Leverage `asyncio.gather` for independent external API calls (e.g., fetching news + historical data) to maintain low latency.
+5. **NLP Enrichment**: Use `NLPService` for any sentiment analysis or news categorization tasks. Limit real-time enrichment to the top 3 items to maintain performance and stay within API limits.
+6. **Cache Management**: Use `scripts/cache_admin.py` to inspect or invalidate the ticker cache if mappings become stale.
 6. **State Management:** The `PricesStore` must remain thread-safe. Always use locks when mutating shared states.
 7. **Dependencies:** Update `requirements.txt` when adding new AI or data libraries.
