@@ -28,7 +28,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Download and install a compatible Chrome binary for Kaleido
-RUN plotly_get_chrome
+RUN yes | plotly_get_chrome
 
 # Copy the application code
 COPY . .
