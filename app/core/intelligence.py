@@ -6,6 +6,7 @@ from duckduckgo_search import DDGS
 from google import genai
 from google.genai import types
 from datetime import datetime
+from app.core.nlp_service import NLPService
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,12 @@ class MarketIntelligence:
         else:
             self.client = None
             logger.warning("Gemini API key not found. Intelligence features will be limited.")
+            
+        try:
+            self.nlp = NLPService()
+        except Exception as e:
+            logger.warning(f"NLP Service failed to initialize: {e}")
+            self.nlp = None
 
     async def get_search_signals(self, query: str, max_results: int = 5) -> List[Dict]:
         """Fetch raw search signals from DuckDuckGo."""
@@ -94,7 +101,25 @@ class MarketIntelligence:
         search_query = f"{symbol} {category} market news technical analysis geopolitical risk {datetime.now().strftime('%Y-%m-%d')}"
         signals = await self.get_search_signals(search_query)
         
-        signal_text = "\n".join([f"- {s['title']}: {s['body']}" for s in signals])
+        signal_text_parts = []
+        if self.nlp:
+            # Enrich top 3 signals with HF NLP
+            for s in signals[:3]:
+                sentiment_task = self.nlp.get_sentiment(s['body'])
+                category_task = self.nlp.categorize_news(s['title'], ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"])
+                sentiment, sector = await asyncio.gather(sentiment_task, category_task)
+                
+                signal_text_parts.append(
+                    f"- [{sector}] {s['title']} (Sentiment: {sentiment['label']}, Score: {sentiment['score']:.2f})"
+                )
+            
+            # Add remaining signals without enrichment to save tokens/time
+            for s in signals[3:]:
+                signal_text_parts.append(f"- {s['title']}: {s['body'][:200]}...")
+        else:
+            signal_text_parts = [f"- {s['title']}: {s['body']}" for s in signals]
+            
+        signal_text = "\n".join(signal_text_parts)
 
         # 2. Prepare context
         context = f"""
