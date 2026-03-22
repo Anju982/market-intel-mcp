@@ -17,19 +17,33 @@ The Telegram bot handlers will utilize the existing `NLPService` (in `app/core/n
 
 ### 3.1 `/news [symbol]` (Updated)
 - **Logic**: Fetch news items -> Pass top 3 titles/bodies to `NLPService` -> Format output.
+- **Candidate Labels**: `["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"]`.
 - **Output Format**:
   - `• [{Category}] {Title} ({Sentiment Emoji})`
-- **Emojis**: 🟢 (Positive), 🔴 (Negative), ⚖️ (Neutral).
+- **Sentiment Emoji Logic**:
+  - If `Label == 'positive'` AND `Score > 0.7`: 🟢
+  - If `Label == 'negative'` AND `Score > 0.7`: 🔴
+  - Otherwise: ⚖️
 
 ### 3.2 `/sentiment <symbol>` (Updated)
-- **Logic**: Fetch analyst ratings -> Fetch top 3 news items -> Calculate average news sentiment score -> Display summary.
+- **Logic**: Fetch analyst ratings -> Fetch top 3 news items -> Calculate news sentiment scalar -> Display summary.
+- **Sentiment Mapping**: `Positive = 1.0`, `Neutral = 0.0`, `Negative = -1.0`.
+- **Scalar Calculation**: `News Scalar = Average(Mapped Label Value * Score)` for the top 3 items.
 - **Output Section**: 
-  - `📰 News Sentiment: {Emoji} {Label} (Score: {Score})`
+  - `📰 News Sentiment: {Emoji} {Label} (Score: {Scalar})`
 
 ### 3.3 `/mood <symbol>` (New)
-- **Logic**: Aggregate sentiment from news and technical indicators (RSI/SMA) to provide a "Market Mood" verdict.
+- **Logic**: Aggregate sentiment from news and technical indicators to provide a "Market Mood" verdict.
+- **Aggregation Formula**: 
+  - `Mood Score = (News Scalar * 0.6) + (Technical Scalar * 0.4)`
+  - **Technical Scalar**: `1.0` if `Price > SMA 20`, else `-1.0`.
+- **Top Signal Definition**: The news headline with the highest absolute `(Mapped Label Value * Score)`.
 - **Output**: 
-  - High-density summary including Sentiment, Sector, and the "Top Signal" headline.
+  - High-density summary including Mood Verdict, Primary Sector, and the "Top Signal" headline.
+- **Mood Verdict Mapping**:
+  - `Mood Score > 0.3`: 🚀 Bullish
+  - `Mood Score < -0.3`: 📉 Bearish
+  - Otherwise: ⚖️ Neutral / Mixed
 
 ## 4. Performance & Error Handling
 - **Parallelism**: Use `asyncio.gather` for all HF API calls to keep latency < 3s.

@@ -1,0 +1,51 @@
+<h2>Hugging Face Integration Architecture</h2>
+<p class="subtitle">Offloading NLP tasks to serverless infrastructure</p>
+
+<div class="cards">
+  <div class="card" data-choice="integrated" onclick="toggleSelect(this)">
+    <div class="card-image" style="background: #f0f4f8; padding: 20px; border-radius: 8px;">
+      <div class="mock-nav">MarketIntelligence Engine</div>
+      <div style="display: flex; gap: 10px; margin-top: 10px;">
+        <div class="mock-sidebar" style="width: 30%">Current: Gemini/DDG</div>
+        <div class="mock-content" style="border: 2px solid #3b82f6">New: HF Inference Client</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>Integrated Model</h3>
+      <p>Directly embed Hugging Face logic within the existing <code>MarketIntelligence</code> class. Simplest to implement but increases class complexity.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="service" onclick="toggleSelect(this)">
+    <div class="card-image" style="background: #fef3c7; padding: 20px; border-radius: 8px;">
+      <div class="mock-nav">NLP Service Layer</div>
+      <div style="display: flex; gap: 10px; margin-top: 10px;">
+        <div class="mock-sidebar" style="width: 30%">Intelligence Agent</div>
+        <div class="mock-content" style="border: 2px solid #d97706">Dedicated NLP Client</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>Standalone Service</h3>
+      <p>Create <code>app/core/nlp_service.py</code> to handle all HF calls. Cleaner separation of concerns, easier to test and reuse across agents.</p>
+    </div>
+  </div>
+</div>
+
+<div class="pros-cons">
+  <div class="pros">
+    <h4>Proposed Enhancements</h4>
+    <ul>
+      <li><code>ProsusAI/finbert</code> for sentiment</li>
+      <li><code>sinbert-small</code> for Sinhala News</li>
+      <li><code>bart-large-mnli</code> for Categorization</li>
+    </ul>
+  </div>
+  <div class="cons">
+    <h4>Considerations</h4>
+    <ul>
+      <li>API Latency for serverless cold starts</li>
+      <li>Dependency on <code>huggingface-hub</code></li>
+      <li>Token usage management</li>
+    </ul>
+  </div>
+</div>
