@@ -27,7 +27,7 @@ from app.bot.telegram_bot import (
     news_command, intel_command, analyze_command, vision_command,
     chart_command, chat_command, resolve_command,
     calendar_command, dividends_command, sentiment_command, movers_command,
-    aliases_command
+    aliases_command, mood_command
 )
 
 # ── Logging Setup ───────────────────────────────────────────────────────────
@@ -161,6 +161,7 @@ async def lifespan(app: FastAPI):
     tg_app.add_handler(CommandHandler("sentiment", sentiment_command))
     tg_app.add_handler(CommandHandler("movers", movers_command))
     tg_app.add_handler(CommandHandler("aliases", aliases_command))
+    tg_app.add_handler(CommandHandler("mood", mood_command))
 
     # Error Handler
     tg_app.add_error_handler(error_handler)
