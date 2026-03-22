@@ -4,15 +4,31 @@ FROM python:3.10-slim
 # Set working directory
 WORKDIR /app
 
-# Install system dependencies
+# Install system dependencies for Chromium and headless rendering
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     curl \
+    libnss3 \
+    libatk-bridge2.0-0 \
+    libcups2 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxrandr2 \
+    libgbm1 \
+    libasound2 \
+    libpangocairo-1.0-0 \
+    libxshmfence1 \
+    libx11-xcb1 \
+    xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Download and install a compatible Chrome binary for Kaleido
+RUN plotly_get_chrome
 
 # Copy the application code
 COPY . .
