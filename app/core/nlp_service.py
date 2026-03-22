@@ -19,6 +19,8 @@ class NLPService:
 
     async def get_sentiment(self, text: str) -> Dict:
         """Get financial sentiment using FinBERT."""
+        if not text or not text.strip():
+            return {"label": "neutral", "score": 0.0}
         try:
             # text_classification returns a list of classification output elements
             results = await self.client.text_classification(text, model=self.finbert)
@@ -32,6 +34,8 @@ class NLPService:
 
     async def get_sinhala_sentiment(self, text: str) -> Dict:
         """Get sentiment for Sinhala text."""
+        if not text or not text.strip():
+            return {"label": "neutral", "score": 0.0}
         try:
             results = await self.client.text_classification(text, model=self.sinbert)
             if results:
@@ -43,6 +47,8 @@ class NLPService:
 
     async def categorize_news(self, text: str, candidate_labels: List[str]) -> str:
         """Zero-shot categorization of news."""
+        if not text or not text.strip() or not candidate_labels:
+            return "General"
         try:
             results = await self.client.zero_shot_classification(
                 text, 

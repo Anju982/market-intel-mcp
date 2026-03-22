@@ -1,15 +1,25 @@
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 import pandas as pd
 
 from app.core.nlp_service import NLPService
 from app.core.historical import get_historical_prices
+from app.core.news import fetch_commodity_news_async, fetch_symbol_news_async
 from app.core import technical
 from app.core import yfinance as yf_core
 
 logger = logging.getLogger(__name__)
+
+FH_TICKER_MAP = {
+    "GC=F": "XAU",
+    "SI=F": "XAG",
+    "CL=F": "WTI",
+    "BZ=F": "BRENT",
+    "NG=F": "NATGAS"
+}
 
 class SynergyDataProvider:
     def __init__(self):
@@ -17,8 +27,9 @@ class SynergyDataProvider:
         self.cache = {}
         self.cache_ttl = timedelta(minutes=10)
         self.max_cache_size = 20
+        self.api_key = os.getenv("FinHubAPI")
 
-    async def get_synergy_data(self, symbol: Optional[str] = None) -> Dict:
+    async def get_synergy_data(self, symbol: Optional[str] = None, news_store=None) -> Dict:
         """
         Fetches enriched news and technical indicators for a symbol.
         If symbol is None, fetches general market news.
@@ -34,22 +45,60 @@ class SynergyDataProvider:
 
         # 2. Fetch Raw News
         loop = asyncio.get_running_loop()
-        if symbol:
-            articles = await loop.run_in_executor(None, yf_core.get_ticker_news, symbol)
-        else:
-            # For general news, we use the news_store (injected via bot_data or similar)
-            # For simplicity in this provider, we'll fetch a broad market indicator news
-            articles = await loop.run_in_executor(None, yf_core.get_ticker_news, "SPY")
+        articles = []
+        
+        try:
+            if symbol:
+                # Try to resolve to a Finnhub-friendly symbol if possible
+                fh_symbol = FH_TICKER_MAP.get(symbol, symbol)
+                
+                if self.api_key:
+                    logger.info(f"Fetching Finnhub news for {fh_symbol}...")
+                    articles = await fetch_symbol_news_async(fh_symbol, self.api_key)
+                
+                if not articles:
+                    logger.info(f"Falling back to yfinance news for {symbol}...")
+                    articles = await loop.run_in_executor(None, yf_core.get_ticker_news, symbol)
+            elif news_store:
+                # For general news, use the injected news_store
+                news_data = news_store.get_news_since()
+                articles = news_data.get("items", [])
+                
+                if not articles:
+                    # If empty, trigger an update on-demand
+                    logger.info("NewsStore is empty, triggering on-demand update...")
+                    await news_store.update_news()
+                    news_data = news_store.get_news_since()
+                    articles = news_data.get("items", [])
+            else:
+                if self.api_key:
+                    logger.info("Fetching global commodity news from Finnhub...")
+                    articles = await fetch_commodity_news_async(self.api_key)
+                
+                if not articles:
+                    logger.info("Falling back to yfinance SPY news...")
+                    articles = await loop.run_in_executor(None, yf_core.get_ticker_news, "SPY")
+        except Exception as e:
+            logger.error(f"Error fetching news in SynergyProvider: {e}")
+            articles = []
 
         if not articles:
             return {"articles": [], "consensus_score": 0.0, "technical": {}}
 
+        # Filter articles that actually have titles to avoid NLP errors
+        def get_article_title(a):
+            return a.get("title") or a.get("content", {}).get("title") or a.get("headline")
+
+        valid_articles = [a for a in articles if get_article_title(a)]
+        if not valid_articles:
+             return {"articles": [], "consensus_score": 0.0, "technical": {}}
+
         # 3. Enrich Top 3 News
         tasks = []
         labels = ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics", "Geopolitics"]
-        for a in articles[:3]:
-            tasks.append(self.nlp.get_sentiment(a.get("title", "")))
-            tasks.append(self.nlp.categorize_news(a.get("title", ""), labels))
+        for a in valid_articles[:3]:
+            tasks.append(self.nlp.get_sentiment(get_article_title(a)))
+            tasks.append(self.nlp.categorize_news(get_article_title(a), labels))
         
         enrichment_results = await asyncio.gather(*tasks, return_exceptions=True)
         
@@ -58,11 +107,15 @@ class SynergyDataProvider:
         
         enriched_articles = []
         scalars = []
-        for i, a in enumerate(articles):
+        for i, a in enumerate(valid_articles):
+            title = get_article_title(a) or "No title"
+            url = a.get("url") or a.get("link") or a.get("content", {}).get("canonicalUrl", {}).get("url") or "#"
+            pub = a.get("publisher") or a.get("source_name") or a.get("content", {}).get("provider", {}).get("displayName") or "Unknown"
+            
             item = {
-                "title": a.get("title", "No title"),
-                "url": a.get("link", "#"),
-                "publisher": a.get("publisher", "Unknown"),
+                "title": title,
+                "url": url,
+                "publisher": pub,
                 "enriched": False
             }
             
@@ -76,8 +129,9 @@ class SynergyDataProvider:
                 
                 # Calculate scalar for consensus
                 val = 0.0
-                if s.get("label") == 'positive': val = 1.0 * s.get("score", 0.0)
-                elif s.get("label") == 'negative': val = -1.0 * s.get("score", 0.0)
+                if isinstance(s, dict):
+                    if s.get("label") == 'positive': val = 1.0 * s.get("score", 0.0)
+                    elif s.get("label") == 'negative': val = -1.0 * s.get("score", 0.0)
                 scalars.append(val)
                 
             enriched_articles.append(item)

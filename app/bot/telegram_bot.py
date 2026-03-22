@@ -199,7 +199,8 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(f"🔄 Fetching enriched news for {display_name}...")
     
     provider = get_synergy_provider()
-    data = await provider.get_synergy_data(symbol)
+    news_store = context.application.bot_data.get("news_store")
+    data = await provider.get_synergy_data(symbol, news_store=news_store)
     articles = data.get("articles", [])
     
     if not articles:
@@ -228,7 +229,8 @@ async def news_more_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     display_name = symbol if symbol else "GLOBAL MARKET"
     
     provider = get_synergy_provider()
-    data = await provider.get_synergy_data(symbol)
+    news_store = context.application.bot_data.get("news_store")
+    data = await provider.get_synergy_data(symbol, news_store=news_store)
     articles = data.get("articles", [])
     
     if len(articles) <= 5:
@@ -263,7 +265,8 @@ async def mood_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(f"🧘 Checking the mood for {actual_symbol}...")
 
     provider = get_synergy_provider()
-    data = await provider.get_synergy_data(yahoo_ticker)
+    news_store = context.application.bot_data.get("news_store")
+    data = await provider.get_synergy_data(yahoo_ticker, news_store=news_store)
     
     news_scalar = data.get("consensus_score", 0.0)
     tech = data.get("technical", {})
@@ -323,7 +326,8 @@ async def sentiment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         
         provider = get_synergy_provider()
-        data = await provider.get_synergy_data(yahoo_ticker)
+        news_store = context.application.bot_data.get("news_store")
+        data = await provider.get_synergy_data(yahoo_ticker, news_store=news_store)
         news_scalar = data.get("consensus_score", 0.0)
 
         news_label = "Bullish" if news_scalar > 0.3 else "Bearish" if news_scalar < -0.3 else "Neutral"
@@ -355,7 +359,8 @@ async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     try:
         provider = get_synergy_provider()
-        synergy_data = await provider.get_synergy_data(yahoo_ticker)
+        news_store = context.application.bot_data.get("news_store")
+        synergy_data = await provider.get_synergy_data(yahoo_ticker, news_store=news_store)
         news_scalar = synergy_data.get("consensus_score", 0.0)
         
         news_emoji = "🟢" if news_scalar > 0.3 else "🔴" if news_scalar < -0.3 else "⚖️"

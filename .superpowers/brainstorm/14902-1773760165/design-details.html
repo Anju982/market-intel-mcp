@@ -1,0 +1,65 @@
+<h2>NLP Service Design</h2>
+<p class="subtitle"><code>app/core/nlp_service.py</code> — Standalone HF Client</p>
+
+<div class="mockup">
+  <div class="mockup-header">Interface: NLPService</div>
+  <div class="mockup-body">
+    <pre style="background: #1e1e1e; color: #d4d4d4; padding: 15px; border-radius: 4px; overflow-x: auto;">
+class NLPService:
+    async def get_sentiment(text: str) -> Dict[str, float]:
+        # Uses ProsusAI/finbert
+    
+    async def get_sinhala_sentiment(text: str) -> Dict[str, float]:
+        # Uses sinbert-small
+    
+    async def categorize_news(text: str, categories: List[str]) -> str:
+        # Uses facebook/bart-large-mnli (Zero-Shot)
+    </pre>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Data Flow & Integration</h3>
+  <div class="split">
+    <div class="mockup">
+      <div class="mockup-header">News Pipeline</div>
+      <div class="mockup-body">
+        <ol>
+          <li>Fetch News (Finnhub/DDG)</li>
+          <li><b>Categorize</b> via HF</li>
+          <li><b>Filter</b> relevant sectors</li>
+          <li><b>Analyze Sentiment</b> via HF</li>
+        </ol>
+      </div>
+    </div>
+    <div class="mockup">
+      <div class="mockup-header">Intelligence Synthesis</div>
+      <div class="mockup-body">
+        <ol>
+          <li>Pass NLP scores to Gemini</li>
+          <li>Gemini uses scores for Verdict</li>
+          <li>Final report generated</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="pros-cons">
+  <div class="pros">
+    <h4>Key Benefits</h4>
+    <ul>
+      <li>Asynchronous & Non-blocking (<code>AsyncInferenceClient</code>)</li>
+      <li>Low memory footprint (GCP Free Tier friendly)</li>
+      <li>Reusable across Bot commands</li>
+    </ul>
+  </div>
+  <div class="cons">
+    <h4>Implementation Details</h4>
+    <ul>
+      <li>Requires <code>HUGGINGFACE_TOKEN</code> env var</li>
+      <li>Automatic fallback if model is loading</li>
+      <li>Rate limiting handling</li>
+    </ul>
+  </div>
+</div>

@@ -8,6 +8,7 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 ## 🚀 Key Features
 - **Real-time Feeds**: Live prices from Finnhub & Yahoo Finance.
 - **Natural Language Ticker Resolution**: Supports queries like `/price natural gas` or `saudi aramco` via a smart resolver with **dynamic search discovery**, Gemini fallback, and ChromaDB vector caching.
+- **Serverless NLP Enrichment**: Integrated Hugging Face Inference API for real-time sentiment analysis and sector categorization without local memory overhead.
 - **Dynamic Learning**: The bot automatically "discovers" tickers for brands (e.g., "Sony", "Starbucks") using market search and caches them for future O(1) retrieval.
 - **Telegram Interface**: Comprehensive suite of commands for market data and analysis.
 - **Multimodal AI**: Technical chart analysis via Gemini 2.0 Flash.
@@ -15,7 +16,8 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 
 ## 🤖 Bot Commands
 - `/price <asset>` - Get real-time price and summary.
-- `/news <asset>` - Fetch latest news articles.
+- `/news <asset>` - Fetch 15 latest news articles with AI sentiment and sector tags.
+- `/mood <asset>` - Get a high-density "vibe check" (Aggregated News + Technical Sentiment).
 - `/aliases` - List all pre-defined and cached market aliases.
 - `/intel <asset>` - Generate AI market intelligence synthesis.
 - `/analyze <asset>` - Detailed technical and fundamental analysis.
@@ -25,13 +27,14 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 - `/resolve <name>` - Test the ticker resolution logic.
 - `/calendar` - View upcoming economic events.
 - `/dividends <asset>` - Check dividend history and yield.
-- `/sentiment <asset>` - Analyze market sentiment signals.
+- `/sentiment <asset>` - Analyze analyst ratings and AI news sentiment.
 - `/movers` - List top market gainers and losers.
 
 ## 🛠️ Quick Start
 1. **Env Setup**: Copy `.env.example` to `.env` and fill in:
    - `TELEGRAM_BOT_TOKEN`
    - `GEMINI_API_KEY`
+   - `HUGGINGFACE_TOKEN`
    - `FinHubAPI`
 2. **Install**: `pip install -r requirements.txt`
 3. **Run**: `./start.sh` (Starts the FastAPI backend & Telegram Bot)
@@ -68,6 +71,7 @@ The best way to run this for free 24/7 is on a **Google Compute Engine `e2-micro
 - **`app/bot/telegram_bot.py`**: Implementation of the Telegram bot interface and command handlers.
 - **`app/core/ticker_resolver.py`**: Smart ticker resolution with alias rules, dynamic derivation, and LLM fallback.
 - **`app/core/ticker_cache.py`**: Local ChromaDB vector cache for instant ticker resolution.
+- **`app/core/nlp_service.py`**: Asynchronous client for Hugging Face serverless NLP (Sentiment, Categorization).
 - **`PricesStore.py`**: In-memory store for live market prices.
 - **`WebSocket.py`**: Persistent WebSocket connection to Finnhub.
 - **`news.py` & `NewsStore.py`**: Fetches and manages real-time news articles.
@@ -77,9 +81,9 @@ The best way to run this for free 24/7 is on a **Google Compute Engine `e2-micro
 - **`vision_agent.py`**: Automated chart generation and multimodal vision reasoning via Gemini.
 
 ## 🛠 Tech Stack
-- **Backend:** FastAPI, `websockets`, `yfinance`.
+- **Backend:** FastAPI, `websockets`, `yfinance`, `huggingface-hub`.
 - **Bot Framework:** `python-telegram-bot`.
-- **AI Models:** Gemini 2.0 Flash / 1.5 Pro.
+- **AI Models:** Gemini 2.0 Flash, Hugging Face (`FinBERT`, `BART`).
 - **Vector Database:** ChromaDB (for ticker caching).
 - **Frontend:** Streamlit, `plotly`.
 - **Infrastructure:** Docker, GCP (e2-micro).

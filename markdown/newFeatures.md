@@ -1,74 +1,43 @@
-# AI Feature: Multimodal Technical Analyst Dashboard
+# Market Tracker Bot: Advanced Feature Roadmap
 
-## 1. Executive Summary
+This document outlines the high-priority feature integrations for the Market Tracker Telegram Bot, optimized for deployment on resource-constrained environments (GCP `e2-micro`).
 
-This feature implements a **Multimodal AI Analyst** designed to automate the visual interpretation of financial markets. By integrating **Gemini 2.0 Flash** with a **Streamlit** frontend, the system transforms raw market data into high-fidelity Candlestick visualizations and subsequent actionable intelligence. It replaces traditional rigid algorithmic triggers with flexible, context-aware visual reasoning.
+## 1. Serverless NLP Integration (Hugging Face Inference API)
 
----
+To circumvent the 1GB RAM limitation of the host server, all heavy NLP tasks are offloaded to Hugging Face’s serverless infrastructure.
 
-## 2. Technical Background & Architecture
+- **Financial Sentiment Analysis**: Integration of `ProsusAI/finbert` to provide nuance beyond generic polarity (e.g., identifying "bullish" vs. "bearish" sentiment in corporate disclosures).
+- **Localized Sinhala Sentiment**: Implementation of `sinhala-nlp/sinhala-sentiment-analysis-sinbert-small` for processing vernacular news sources.
+- **Zero-Shot News Categorization**: Utilizing `facebook/bart-large-mnli` to classify incoming news into sectors (Energy, Banking, Tech) without local model overhead.
 
-### Visual Inference Pipeline
+## 2. CSE Data Intelligence
 
-The system operates on a linear pipeline that converts quantitative data into qualitative insights:
+Enhancing the `TickerResolver` and `IntelligenceAgent` with specialized Sri Lankan market datasets.
 
-1. **Extraction:** Fetching OHLCV (Open, High, Low, Close, Volume) data via `yfinance`.
-2. **Transformation:** Calculating technical indicators using `pandas` rolling windows.
-3. **Visualization:** Rendering charts using `plotly` to ensure professional-grade visual clarity.
-4. **Encoding:** Converting interactive plots to static `.png` via `kaleido` for LLM consumption.
-5. **Inference:** Multimodal processing of image + prompt via `google-genai`.
+- **CSE Metadata Enrichment**: Integration of the `ThunderDrag/Sri-Lanka-Stock-Symbols-and-Metadata` dataset to provide ground-truth mapping for local ticker symbols.
+- **Sector-Specific Benchmarking**: Automated comparison of ticker performance against its respective CSE industry sector average.
+- **Macro-Filter**: A logic gate in `intelligence.py` that prioritizes news containing keywords like "CBSL," "Interest Rates," or "Taxation" before triggering expensive visual analysis.
 
-### Indicator Mathematics
+## 3. Technical Optimization & Performance
 
-The AI interprets price action relative to statistical overlays. For instance, the **Bollinger Bands** used in the analysis are defined by:
+Architectural improvements to maintain responsiveness under low-memory conditions.
 
-$$Middle Band = SMA(Close, n)$$
-$$Upper Band = SMA(Close, n) + (k \times \sigma)$$
-$$Lower Band = SMA(Close, n) - (k \times \sigma)$$
+| Feature                  | Implementation           | Benefit                                                               |
+| :----------------------- | :----------------------- | :-------------------------------------------------------------------- |
+| **Async Inference**      | `AsyncInferenceClient`   | Prevents blocking the main bot loop during API calls.                 |
+| **Response Caching**     | Redis or Local TTL Cache | Reduces redundant calls to Gemini and Hugging Face APIs.              |
+| **Lazy Loading**         | Context-specific imports | Keeps the initial memory footprint below 300MB.                       |
+| **Websocket Pipelining** | `app/core/WebSocket.py`  | Efficient handling of real-time price feeds via non-blocking streams. |
 
-_Where $n$ is the period, $k$ is the factor of standard deviation ($\sigma$)._
+## 4. Enhanced Visual Analysis
 
----
+Extending `vision_agent.py` to provide deeper technical insights.
 
-## 3. Core Features
+- **Pattern Recognition**: Triggering Gemini 2.0 Flash to identify specific chart patterns (e.g., Head & Shoulders, Support/Resistance levels) when a user requests a `/technical` report.
+- **OCR for Disclosures**: Automating the extraction of key financial figures from image-based corporate announcements (PDF-to-Image-to-Text).
 
-| Feature                     | Description                                                  | Technical Implementation                  |
-| :-------------------------- | :----------------------------------------------------------- | :---------------------------------------- |
-| **Vision-Based TA**         | Interpretation of chart patterns (e.g., Support/Resistance). | Gemini 2.0 Multimodal Vision              |
-| **Portfolio Batching**      | Concurrent analysis of multiple tickers.                     | Python List Comprehension / Session State |
-| **Structured Insights**     | JSON-formatted Buy/Hold/Sell recommendations.                | LLM Response Schema Enforcement           |
-| **Narrative Justification** | Contextual explanation of "The Why" behind trades.           | Generative Text (Zero-shot)               |
+## 5. Implementation Priorities
 
----
-
-## 4. Feature Specifications
-
-### A. Multimodal Reasoning
-
-Unlike standard RAG, this feature uses **Visual RAG**. The LLM does not just read price values; it analyzes the _geometry_ of the trend lines and the _positioning_ of candlesticks relative to the Bollinger Bands and Moving Averages.
-
-### B. High-Density Prompting
-
-The feature utilizes a "Senior Technical Analyst" persona. The system prompt constrains the AI to:
-
-- Identify trend exhaustion signals.
-- Detect volume-price divergence.
-- Provide output in a machine-readable JSON format for potential trade execution.
-
-### C. MLOps & Privacy
-
-- **Transient Storage:** Images are stored in `tempfile` and deleted post-inference to ensure data privacy.
-- **Latency Optimization:** Gemini 2.0 Flash is utilized to maintain sub-5-second analysis per ticker.
-
----
-
-## 5. Usage Logic
-
-1. **User Input:** Enter tickers (e.g., `AAPL, MSFT, BTC-USD`).
-2. **Indicator Setup:** Toggle preferred overlays (SMA, EMA, BB).
-3. **Analysis:** System generates chart $\rightarrow$ AI reviews $\rightarrow$ Table populates.
-4. **Output:** Review the **Overall Summary** for quick decisions or **Individual Tabs** for deep technical justifications.
-
----
-
-_Generated by: Gemini 3 Flash (Paid Tier) | Project: Deep Charts Integration_
+1.  **Phase 1**: Move sentiment logic from local placeholders to Hugging Face Inference API.
+2.  **Phase 2**: Populate `TickerResolver` with CSE-specific symbol metadata.
+3.  **Phase 3**: Refactor `intelligence.py` to use zero-shot classification for noise reduction.
