@@ -87,3 +87,25 @@ The best way to run this for free 24/7 is on a **Google Compute Engine `e2-micro
 - **Vector Database:** ChromaDB (for ticker caching).
 - **Frontend:** Streamlit, `plotly`.
 - **Infrastructure:** Docker, GCP (e2-micro).
+
+## 🔧 Troubleshooting
+
+### 📊 Kaleido Chrome Error
+If you see `Chart error: Kaleido requires Google Chrome to be installed` (especially on a GCP server or Docker), it means the system is missing the headless browser needed for chart rendering.
+
+**Fix for Docker:**
+The provided `Dockerfile` already includes the necessary dependencies. Ensure you rebuild your image:
+```bash
+docker-compose up --build -d
+```
+
+**Fix for GCP VM (Non-Docker):**
+Run the following commands on your server:
+```bash
+sudo apt-get update && sudo apt-get install -y libnss3 libatk-bridge2.0-0 libcups2 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpangocairo-1.0-0 libxshmfence1 libx11-xcb1 xvfb
+pip install kaleido==1.2.0
+plotly_get_chrome
+```
+
+**Verify:**
+Run `python3 scripts/verify_kaleido.py` to confirm the fix.
