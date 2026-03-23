@@ -6,7 +6,8 @@ def verify_kaleido():
     print("Verifying Kaleido installation...")
     try:
         import kaleido
-        print(f"Kaleido version: {kaleido.__version__}")
+        version = getattr(kaleido, "__version__", "unknown")
+        print(f"Kaleido version: {version}")
     except ImportError:
         print("Error: Kaleido not installed.")
         sys.exit(1)
