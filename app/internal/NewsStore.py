@@ -19,6 +19,24 @@ class NewsStore:
         self.last_scraped_at: Optional[str] = None
         self.articles: Dict[str, dict] = {}
         self.api_token = api_token
+        self.osint_buffer: Dict[str, any] = {
+            "threat_level": "N/A",
+            "signals": [],
+            "last_updated": None
+        }
+
+    def update_osint_buffer(self, signals: List[dict], threat_level: str = "N/A"):
+        """Updates the OSINT signal buffer with new telemetry."""
+        self.osint_buffer = {
+            "threat_level": threat_level,
+            "signals": signals,
+            "last_updated": datetime.now(timezone.utc)
+        }
+        logger.info(f"OSINTBuffer updated: {len(signals)} signals, Threat: {threat_level}")
+
+    def get_osint_data(self) -> dict:
+        """Returns current OSINT telemetry."""
+        return self.osint_buffer
 
     def get_news_since(self, since_timestamp: Optional[str] = None) -> dict:
         """
