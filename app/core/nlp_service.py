@@ -62,3 +62,23 @@ class NLPService:
         except Exception as e:
             logger.error(f"HF Categorization Error: {e}")
             return "General"
+
+    async def validate_rumor(self, rumor: str, context: str) -> Dict:
+        """Validates an X rumor against a verified news context."""
+        if not rumor or not context:
+            return {"label": "unverified", "score": 0.0}
+        
+        prompt = f"Rumor: {rumor}\nContext: {context}"
+        try:
+            # Using zero-shot classification to check if context supports the rumor
+            results = await self.client.zero_shot_classification(
+                prompt,
+                candidate_labels=["supported", "refuted", "unverified"],
+                model=self.zero_shot
+            )
+            if results:
+                return {"label": results[0].label, "score": results[0].score}
+            return {"label": "unverified", "score": 0.0}
+        except Exception as e:
+            logger.error(f"HF Rumor Validation Error: {e}")
+            return {"label": "error", "score": 0.0}

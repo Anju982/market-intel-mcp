@@ -144,28 +144,27 @@ class MarketIntelligence:
             logger.error(f"Gemini generation error: {e}")
             return f"Error synthesizing intelligence: {str(e)}"
 
-    async def chat_with_analyst(self, symbol: str, query: str, context_data: Dict) -> str:
-        """Interactive chat with the Analyst persona."""
+    async def synthesize_geopolitical_threat(self, osint_data: Dict) -> str:
+        """Synthesize geopolitical threat analysis from OSINT signals."""
         if not self.client:
-            return "Chat unavailable: API key missing."
+            return "Threat synthesis unavailable: GEMINI_API_KEY missing."
 
-        # Fetch fresh signals for the query
-        search_query = f"{symbol} {query} technical analysis market impact"
-        signals = await self.get_search_signals(search_query, max_results=3)
-        signal_text = "\n".join([f"- {s['title']}: {s['body']}" for s in signals])
+        threat_level = osint_data.get("threat_level", "Unknown")
+        signals = osint_data.get("signals", [])
+        
+        signal_text = "\n".join([f"- {s.get('type') or s.get('source')}: {s.get('keyword') or s.get('title') or s.get('signal')}" for s in signals])
 
         prompt = f"""
         {ANALYST_PROMPT}
         
-        CURRENT CONTEXT:
-        Symbol: {symbol}
-        Market Data: {context_data.get('metrics', {})}
-        Web Search Signals:
+        TASK: Synthesize a Geopolitical Threat Assessment based on unconventional OSINT signals.
+        
+        CURRENT DATA:
+        Threat Level: {threat_level}
+        Detected Signals:
         {signal_text}
         
-        USER QUERY: {query}
-        
-        Provide a shaped answer following the operational constraints.
+        Focus on identifying 'lead time' advantages and regional impacts (specifically UAE and Sri Lanka).
         """
 
         try:
@@ -176,8 +175,8 @@ class MarketIntelligence:
             )
             return response.text
         except Exception as e:
-            logger.error(f"Chat generation error: {e}")
-            return "Analysis interrupted. Please re-query."
+            logger.error(f"Geopolitical synthesis error: {e}")
+            return "Error synthesizing threat level."
 
 # Singleton instance
 intelligence_engine: Optional[MarketIntelligence] = None
