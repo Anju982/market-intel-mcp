@@ -1,0 +1,8 @@
+{
+  "government_hubs": [
+    {"name": "Pentagon", "coords": [38.8719, -77.0563]},
+    {"name": "Kremlin", "coords": [55.7520, 37.6175]},
+    {"name": "Colombo HQ", "coords": [6.9271, 79.8612]},
+    {"name": "Dubai Gov Hub", "coords": [25.2631, 55.3090]}
+  ]
+}

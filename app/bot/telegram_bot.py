@@ -96,6 +96,46 @@ async def hello_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user.first_name
     await update.effective_message.reply_text(f"Hello {user}! Integriti Market Bot is synced with FastAPI.")
 
+async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """
+    Geopolitical & OSINT Monitor command.
+    Fetches real-time signals and synthesizes a threat level assessment.
+    """
+    await update.effective_message.reply_text("🌍 Synchronizing global OSINT signals...")
+    
+    try:
+        news_store = context.application.bot_data.get("news_store")
+        from app.core.osint.monitor_manager import MonitorManager
+        manager = MonitorManager(news_store)
+        
+        # Get data (Lazy-Fetch)
+        osint_data = await manager.get_latest_monitor_data()
+        
+        # Synthesize with Gemini
+        engine = get_intelligence_engine()
+        analysis = await engine.synthesize_geopolitical_threat(osint_data)
+        
+        # Format and Send
+        freshness = "Fresh"
+        last_updated = osint_data.get("last_updated")
+        if last_updated:
+            diff = datetime.now(timezone.utc) - last_updated
+            freshness = f"{int(diff.total_seconds() / 60)}m ago"
+            
+        header = f"🌍 <b>GEOPOLITICAL MONITOR</b> (Data: {freshness})\n"
+        threat_level = osint_data.get("threat_level", "Unknown").upper()
+        threat_emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴", "BLACK": "⚫"}.get(threat_level, "⚪")
+        
+        status_line = f"{threat_emoji} <b>THREAT LEVEL: {threat_level}</b>\n"
+        
+        formatted_analysis = format_intelligence(analysis)
+        
+        await update.effective_message.reply_html(f"{header}{status_line}\n{formatted_analysis}")
+        
+    except Exception as e:
+        logger.error(f"Monitor error: {e}")
+        await update.effective_message.reply_text(f"Monitor error: {str(e)}")
+
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user.first_name
     message = (
@@ -104,6 +144,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/price <symbol>      - Get real-time data\n"
         "/news [symbol]       - Market news (Enriched with AI)\n"
         "/mood <symbol>       - High-density vibe check (News + Tech)\n"
+        "/monitor             - Geopolitical & OSINT Threat Monitor\n"
         "/intel <symbol>      - Market Intelligence report\n"
         "/analyze <symbol>    - Technical analysis summary\n"
         "/vision <symbol>     - AI Visual analysis (chart + reasoning)\n"
