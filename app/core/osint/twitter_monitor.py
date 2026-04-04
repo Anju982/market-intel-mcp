@@ -95,8 +95,9 @@ class TwitterMonitor:
             coords = loc.get("coords")
             if not coords: continue
             
-            # Search for "pizza" or "delivery" near coordinates
-            query = f"pizza OR delivery geocode:{coords[0]},{coords[1]},5km"
+            # Search for "pizza" or "delivery" near coordinates in the last 24 hours
+            since_date = (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d')
+            query = f"(pizza OR delivery) geocode:{coords[0]},{coords[1]},5km since:{since_date}"
             tweets = await self.search_with_jitter(query, count=5)
             
             if tweets:

@@ -14,6 +14,16 @@ class GlobalMonitor:
         self.acled_api_key = acled_api_key or os.getenv("ACLED_API_KEY")
         self.gdelt_base_url = "https://api.gdeltproject.org/api/v2/summary/summary"
         self.acled_base_url = "https://api.acleddata.com/acled/read"
+        self._session: Optional[aiohttp.ClientSession] = None
+
+    async def get_session(self) -> aiohttp.ClientSession:
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession()
+        return self._session
+
+    async def close(self):
+        if self._session and not self._session.closed:
+            await self._session.close()
 
     async def fetch_gdelt_alerts(self, query: str = "instability OR protest OR conflict", hours: int = 24) -> List[Dict]:
         """
@@ -27,29 +37,29 @@ class GlobalMonitor:
             "maxrows": 10
         }
         
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(self.gdelt_base_url, params=params, timeout=10) as response:
-                    if response.status != 200:
-                        logger.error(f"GDELT API error: {response.status}")
-                        return []
-                    
-                    data = await response.json()
-                    articles = data.get("articles", [])
-                    
-                    results = []
-                    for art in articles:
-                        results.append({
-                            "source": "GDELT",
-                            "title": art.get("title"),
-                            "url": art.get("url"),
-                            "published_at": art.get("date"),
-                            "relevance": 1.0 # Base relevance
-                        })
-                    return results
-            except Exception as e:
-                logger.error(f"Failed to fetch GDELT alerts: {e}")
-                return []
+        session = await self.get_session()
+        try:
+            async with session.get(self.gdelt_base_url, params=params, timeout=10) as response:
+                if response.status != 200:
+                    logger.error(f"GDELT API error: {response.status}")
+                    return []
+                
+                data = await response.json()
+                articles = data.get("articles", [])
+                
+                results = []
+                for art in articles:
+                    results.append({
+                        "source": "GDELT",
+                        "title": art.get("title"),
+                        "url": art.get("url"),
+                        "published_at": art.get("date"),
+                        "relevance": 1.0 # Base relevance
+                    })
+                return results
+        except Exception as e:
+            logger.error(f"Failed to fetch GDELT alerts: {e}")
+            return []
 
     async def fetch_acled_events(self, region: str = "South Asia", limit: int = 5) -> List[Dict]:
         """
@@ -60,36 +70,41 @@ class GlobalMonitor:
             logger.warning("ACLED_API_KEY not found. Skipping ACLED fetch.")
             return []
 
+        acled_email = os.getenv("ACLED_EMAIL")
+        if not acled_email:
+            logger.warning("ACLED_EMAIL not found. Mandatory parameter missing. Skipping ACLED fetch.")
+            return []
+
         params = {
             "key": self.acled_api_key,
-            "email": os.getenv("ACLED_EMAIL", "test@example.com"), # ACLED needs email too
+            "email": acled_email,
             "region": region,
             "limit": limit,
             "sort_by": "event_date",
             "sort_dir": "desc"
         }
 
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(self.acled_base_url, params=params, timeout=10) as response:
-                    if response.status != 200:
-                        logger.error(f"ACLED API error: {response.status}")
-                        return []
-                    
-                    data = await response.json()
-                    events = data.get("data", [])
-                    
-                    results = []
-                    for event in events:
-                        results.append({
-                            "source": "ACLED",
-                            "type": event.get("event_type"),
-                            "location": event.get("location"),
-                            "description": event.get("notes"),
-                            "date": event.get("event_date"),
-                            "fatalities": int(event.get("fatalities", 0))
-                        })
-                    return results
-            except Exception as e:
-                logger.error(f"Failed to fetch ACLED events: {e}")
-                return []
+        session = await self.get_session()
+        try:
+            async with session.get(self.acled_base_url, params=params, timeout=10) as response:
+                if response.status != 200:
+                    logger.error(f"ACLED API error: {response.status}")
+                    return []
+                
+                data = await response.json()
+                events = data.get("data", [])
+                
+                results = []
+                for event in events:
+                    results.append({
+                        "source": "ACLED",
+                        "type": event.get("event_type"),
+                        "location": event.get("location"),
+                        "description": event.get("notes"),
+                        "date": event.get("event_date"),
+                        "fatalities": int(event.get("fatalities", 0))
+                    })
+                return results
+        except Exception as e:
+            logger.error(f"Failed to fetch ACLED events: {e}")
+            return []

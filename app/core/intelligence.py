@@ -144,6 +144,37 @@ class MarketIntelligence:
             logger.error(f"Gemini generation error: {e}")
             return f"Error synthesizing intelligence: {str(e)}"
 
+    async def chat_with_analyst(self, symbol: str, query: str, context_data: Dict) -> str:
+        """Interactive chat with the market analyst persona."""
+        if not self.client:
+            return "Chat unavailable: GEMINI_API_KEY is not configured in the environment."
+
+        chat_prompt = f"""
+        {ANALYST_PROMPT}
+
+        You are currently engaged in a direct chat with a user about the symbol {symbol}.
+        
+        CONTEXT DATA:
+        {context_data}
+
+        USER QUERY:
+        {query}
+
+        Respond directly to the user's query in your analyst persona. Be concise, authoritative, and helpful.
+        If the user asks a specific question about the asset, use the context data provided.
+        """
+
+        try:
+            response = await asyncio.to_thread(
+                self.client.models.generate_content,
+                model=self.model_id,
+                contents=chat_prompt
+            )
+            return response.text
+        except Exception as e:
+            logger.error(f"Gemini chat error: {e}")
+            return f"Error during chat: {str(e)}"
+
     async def synthesize_geopolitical_threat(self, osint_data: Dict) -> str:
         """Synthesize geopolitical threat analysis from OSINT signals."""
         if not self.client:

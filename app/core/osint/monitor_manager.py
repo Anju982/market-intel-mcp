@@ -22,8 +22,9 @@ class MonitorManager:
         self.cache_ttl_minutes = 20
         
         # Load static config
-        self.locations = self._load_json("app/core/osint/locations.json", {"government_hubs": []})
-        self.keywords = self._load_json("app/core/osint/keywords.json", {"high_alert": []})
+        base_dir = os.path.dirname(__file__)
+        self.locations = self._load_json(os.path.join(base_dir, "locations.json"), {"government_hubs": []})
+        self.keywords = self._load_json(os.path.join(base_dir, "keywords.json"), {"high_alert": []})
 
     def _load_json(self, path: str, default: dict) -> dict:
         if os.path.exists(path):
@@ -82,9 +83,9 @@ class MonitorManager:
         Implements the scoring algorithm with time-decay (simplified for now).
         """
         score = 0
-        # Keyword velocity (Base Points: 40)
+        # Keyword velocity (Base Points: 10)
         for kw in keywords:
-            score += kw["score"] * 40
+            score += kw["score"] * 10
             
         # Pizza Index (Base Points: 20 per anomaly)
         for p in pizza:
