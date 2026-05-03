@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional
 import os
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,97 @@ class GlobalMonitor:
     async def close(self):
         if self._session and not self._session.closed:
             await self._session.close()
+
+    async def fetch_gdelt_signals(self, query: str = "conflict OR protest OR military", top_n: int = 10) -> List[Dict]:
+        """
+        GDELT Doc API — fetches recent high-impact events.
+        """
+        url = "https://api.gdeltproject.org/api/v2/doc/doc"
+        params = {
+            "query": query,
+            "mode": "artlist",
+            "maxrecords": top_n,
+            "format": "json",
+            "timespan": "4h"
+        }
+        
+        session = await self.get_session()
+        try:
+            async with session.get(url, params=params, timeout=15) as resp:
+                resp.raise_for_status()
+                data = await resp.json()
+                articles = data.get("articles", [])
+
+            signals = []
+            for article in articles:
+                signals.append({
+                    "id": str(uuid.uuid4()),
+                    "source": "gdelt",
+                    "signal_type": "conflict_event",
+                    "region": article.get("sourcecountry", "global").lower().replace(" ", "_"),
+                    "keywords": [article.get("title", "")[:60]],
+                    "velocity_pct": 0.0,
+                    "threat_points": 40,
+                    "raw_snippet": article.get("title", "")[:200],
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
+                })
+            return signals
+        except Exception as e:
+            logger.error(f"GDELT Doc API error: {e}")
+            return []
+
+    async def fetch_acled_signals(self, region: str = "Middle East", days_back: int = 1) -> List[Dict]:
+        """
+        ACLED API — fetches recent political violence and protest events.
+        """
+        api_key = self.acled_api_key
+        email = os.getenv("ACLED_EMAIL")
+        if not api_key or not email:
+            logger.warning("ACLED credentials missing. Skipping signal fetch.")
+            return []
+
+        from datetime import date
+        since = (date.today() - timedelta(days=days_back)).isoformat()
+        
+        params = {
+            "key": api_key,
+            "email": email,
+            "region": region,
+            "event_date": since,
+            "event_date_where": ">=",
+            "limit": 20,
+            "fields": "event_date|event_type|country|location|fatalities|notes",
+            "format": "json"
+        }
+        
+        session = await self.get_session()
+        try:
+            async with session.get(self.acled_base_url, params=params, timeout=15) as resp:
+                resp.raise_for_status()
+                data = await resp.json()
+                events = data.get("data", [])
+
+            signals = []
+            for ev in events:
+                fatalities = int(ev.get("fatalities", 0))
+                threat_pts = min(100, 20 + fatalities * 3)
+                signals.append({
+                    "id": str(uuid.uuid4()),
+                    "source": "acled",
+                    "signal_type": "conflict_event",
+                    "region": ev.get("country", "unknown").lower().replace(" ", "_"),
+                    "keywords": [ev.get("event_type", "")],
+                    "velocity_pct": 0.0,
+                    "threat_points": threat_pts,
+                    "raw_snippet": f"{ev.get('event_type')} in {ev.get('location')}, {ev.get('country')}: {ev.get('notes', '')[:120]}",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
+                })
+            return signals
+        except Exception as e:
+            logger.error(f"ACLED signal fetch error: {e}")
+            return []
 
     async def fetch_gdelt_alerts(self, query: str = "instability OR protest OR conflict", hours: int = 24) -> List[Dict]:
         """

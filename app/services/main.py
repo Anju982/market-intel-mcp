@@ -27,7 +27,8 @@ from app.bot.telegram_bot import (
     news_command, intel_command, analyze_command, vision_command,
     chart_command, chat_command, resolve_command,
     calendar_command, dividends_command, sentiment_command, movers_command,
-    aliases_command, mood_command, monitor_command
+    aliases_command, mood_command, monitor_command, world_command,
+    flash_alert_watchdog
 )
 
 # ── Logging Setup ───────────────────────────────────────────────────────────
@@ -163,6 +164,7 @@ async def lifespan(app: FastAPI):
     tg_app.add_handler(CommandHandler("aliases", aliases_command))
     tg_app.add_handler(CommandHandler("mood", mood_command))
     tg_app.add_handler(CommandHandler("monitor", monitor_command))
+    tg_app.add_handler(CommandHandler("world", world_command))
 
     # Error Handler
     tg_app.add_error_handler(error_handler)
@@ -177,6 +179,25 @@ async def lifespan(app: FastAPI):
         await tg_app.start()
         await tg_app.updater.start_polling()
         logger.info("Telegram Bot started in polling mode.")
+        
+        # Start Flash Watchdog background task
+        async def run_watchdog_loop():
+            await asyncio.sleep(20) # Initial delay
+            class MockContext:
+                def __init__(self, application):
+                    self.application = application
+                    self.bot = application.bot
+            ctx = MockContext(tg_app)
+            while True:
+                try:
+                    await flash_alert_watchdog(ctx)
+                except Exception as e:
+                    logger.error(f"Watchdog loop error: {e}")
+                await asyncio.sleep(600) # Every 10 minutes
+
+        asyncio.create_task(run_watchdog_loop())
+        logger.info("OSINT Flash Watchdog started.")
+
     except Exception as e:
         logger.error(f"Failed to start Telegram Bot: {e}")
 

@@ -25,6 +25,13 @@ import yfinance as yf
 logger = logging.getLogger(__name__)
 
 # ── Helpers ────────────────────────────────────────────────────────────────
+async def register_subscriber(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Helper to record the chat_id for flash alerts."""
+    chat_id = update.effective_chat.id
+    news_store = context.application.bot_data.get("news_store")
+    if news_store:
+        news_store.add_subscriber(chat_id)
+
 def get_sentiment_emoji(label: str, score: float) -> str:
     if label == 'positive' and score > 0.7: return "🟢"
     if label == 'negative' and score > 0.7: return "🔴"
@@ -101,6 +108,7 @@ async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     Geopolitical & OSINT Monitor command.
     Fetches real-time signals and synthesizes a threat level assessment.
     """
+    await register_subscriber(update, context)
     await update.effective_message.reply_text("🌍 Synchronizing global OSINT signals...")
     
     try:
@@ -124,9 +132,10 @@ async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             
         header = f"🌍 <b>GEOPOLITICAL MONITOR</b> (Data: {freshness})\n"
         threat_level = osint_data.get("threat_level", "Unknown").upper()
+        threat_score = osint_data.get("threat_score", 0)
         threat_emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴", "BLACK": "⚫"}.get(threat_level, "⚪")
         
-        status_line = f"{threat_emoji} <b>THREAT LEVEL: {threat_level}</b>\n"
+        status_line = f"{threat_emoji} <b>THREAT LEVEL: {threat_level} ({threat_score}/100)</b>\n"
         
         formatted_analysis = format_intelligence(analysis)
         
@@ -136,7 +145,99 @@ async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Monitor error: {e}")
         await update.effective_message.reply_text(f"Monitor error: {str(e)}")
 
+async def world_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Full global situational awareness digest."""
+    await register_subscriber(update, context)
+    await update.effective_message.reply_text("🌍 Compiling comprehensive world situational digest...")
+    
+    try:
+        news_store = context.application.bot_data.get("news_store")
+        from app.core.osint.monitor_manager import MonitorManager
+        manager = MonitorManager(news_store)
+        
+        # Force refresh for /world
+        osint_data = await manager.refresh_monitor_data()
+        
+        engine = get_intelligence_engine()
+        analysis = await engine.synthesize_geopolitical_threat(osint_data)
+        
+        header = f"🌍 <b>WORLD MONITOR DIGEST</b> ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')} UTC)\n"
+        threat_level = osint_data.get("threat_level", "Unknown").upper()
+        threat_score = osint_data.get("threat_score", 0)
+        threat_emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴", "BLACK": "⚫"}.get(threat_level, "⚪")
+        
+        status_line = f"{threat_emoji} <b>STATUS: {threat_level} ({threat_score}/100)</b>\n"
+        
+        # Add top signals to the digest
+        signals = osint_data.get("signals", [])
+        top_signals = sorted(signals, key=lambda x: x.get("threat_points", 0), reverse=True)[:5]
+        
+        signals_text = "\n<b>📍 Key OSINT Anomalies</b>\n"
+        for s in top_signals:
+            source = s.get("source", "").upper()
+            snippet = s.get("raw_snippet") or s.get("title") or ""
+            signals_text += f"• <i>{source}</i>: {html.escape(snippet[:100])}...\n"
+            
+        formatted_analysis = format_intelligence(analysis)
+        
+        await update.effective_message.reply_html(f"{header}{status_line}{signals_text}\n{formatted_analysis}")
+        
+    except Exception as e:
+        logger.error(f"World Monitor error: {e}")
+        await update.effective_message.reply_text(f"Digest error: {str(e)}")
+
+async def flash_alert_watchdog(context: ContextTypes.DEFAULT_TYPE):
+    """
+    Background job: checks for threat escalation and pushes alerts.
+    """
+    app_data = context.application.bot_data
+    news_store = app_data.get("news_store")
+    if not news_store:
+        return
+
+    from app.core.osint.monitor_manager import MonitorManager
+    manager = MonitorManager(news_store)
+    
+    # We'll store the previous level in bot_data
+    previous_level = app_data.get("previous_threat_level", "GREEN")
+    
+    try:
+        # 1. Run OSINT cycle
+        osint_data = await manager.refresh_monitor_data()
+        current_level = osint_data.get("threat_level", "GREEN").upper()
+        current_score = osint_data.get("threat_score", 0)
+        
+        # 2. Check for escalation: GREEN/YELLOW -> RED/BLACK
+        escalated = (previous_level in ("GREEN", "YELLOW") and current_level in ("RED", "BLACK"))
+        
+        if escalated:
+            threat_emoji = {"RED": "🔴", "BLACK": "⚫"}.get(current_level, "🚨")
+            
+            top_signals = sorted(osint_data.get("signals", []), key=lambda x: x.get("threat_points", 0), reverse=True)[:3]
+            signals_list = "\n".join([f"• {s.get('raw_snippet', '')[:80]}..." for s in top_signals])
+            
+            msg = (
+                f"🚨 <b>FLASH ALERT: THREAT ESCALATION</b>\n\n"
+                f"{threat_emoji} <b>{current_level}</b> | Score: {current_score}/100\n\n"
+                f"<b>Key Anomalies:</b>\n{signals_list}\n\n"
+                f"_Use /monitor for detailed analysis_"
+            )
+            
+            subscribers = news_store.get_subscribers()
+            for chat_id in subscribers:
+                try:
+                    await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode='HTML')
+                except Exception as e:
+                    logger.warning(f"Failed to send flash alert to {chat_id}: {e}")
+        
+        # 3. Update state
+        app_data["previous_threat_level"] = current_level
+        
+    except Exception as e:
+        logger.error(f"Flash Watchdog error: {e}")
+
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await register_subscriber(update, context)
     user = update.effective_user.first_name
     message = (
         f"Hi {user}! Welcome to the Commodity Price Tracker Bot.\n\n"
@@ -145,6 +246,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/news [symbol]       - Market news (Enriched with AI)\n"
         "/mood <symbol>       - High-density vibe check (News + Tech)\n"
         "/monitor             - Geopolitical & OSINT Threat Monitor\n"
+        "/world               - Full Global Situational Awareness digest\n"
         "/intel <symbol>      - Market Intelligence report\n"
         "/analyze <symbol>    - Technical analysis summary\n"
         "/vision <symbol>     - AI Visual analysis (chart + reasoning)\n"

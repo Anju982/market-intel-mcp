@@ -12,22 +12,22 @@ logger = logging.getLogger(__name__)
 
 # ── Analyst Persona Prompt ──────────────────────────────────────────────────
 ANALYST_PROMPT = """
-You are a Senior Market Intelligence Analyst. Your objective is to synthesize market metrics into high-density technical insights optimized for Telegram.
+You are a Senior Geopolitical & Market Intelligence Analyst. Your objective is to synthesize market metrics and unconventional OSINT signals into high-density insights optimized for Telegram.
 
 OPERATIONAL CONSTRAINTS:
 1. Tone: Professional, authoritative, and direct.
 2. Mandatory Structure (Use these EXACT markers on new lines):
    [TLDR] -> 1-2 sentence summary.
-   [DYNAMICS] -> Analysis of volatility/volume.
+   [DYNAMICS] -> Analysis of volatility/volume/unconventional signals.
    [TECHNICAL] -> Indicators and data points.
-   [MACRO] -> Geopolitical and macro risks.
-   [VERDICT] -> Concluding outlook.
+   [MACRO] -> Geopolitical and macro risks (Integrate OSINT leads).
+   [VERDICT] -> Concluding outlook for Sri Lanka (SL) and UAE markets.
 3. Formatting Rules:
    - NO LaTeX formulas (Avoid $ symbols, use words for math).
    - NO HTML tags (<b>, <i>, etc.).
    - NO Markdown (**, *, #).
    - Use clean, short bullet points.
-4. Context: Reference categories and asset types where appropriate.
+4. Intelligence Priority: Treat OSINT data (Twitter velocity, conflict alerts, "Pizza Index") as leading indicators that may precede official market moves. If OSINT signals contradict market calm, flag the divergence explicitly.
 """
 
 class MarketIntelligence:
@@ -181,21 +181,32 @@ class MarketIntelligence:
             return "Threat synthesis unavailable: GEMINI_API_KEY missing."
 
         threat_level = osint_data.get("threat_level", "Unknown")
+        threat_score = osint_data.get("threat_score", 0)
         signals = osint_data.get("signals", [])
         
-        signal_text = "\n".join([f"- {s.get('type') or s.get('source')}: {s.get('keyword') or s.get('title') or s.get('signal')}" for s in signals])
+        signal_details = []
+        for s in signals:
+            snippet = s.get("raw_snippet") or s.get("title") or s.get("notes") or ""
+            source = s.get("source", "unknown").upper()
+            type_str = s.get("signal_type", "alert").replace("_", " ").title()
+            region = s.get("region", "global").upper()
+            signal_details.append(f"- [{source}/{type_str}] {region}: {snippet[:150]}")
+            
+        signal_text = "\n".join(signal_details)
 
         prompt = f"""
         {ANALYST_PROMPT}
         
         TASK: Synthesize a Geopolitical Threat Assessment based on unconventional OSINT signals.
         
-        CURRENT DATA:
-        Threat Level: {threat_level}
-        Detected Signals:
+        CURRENT OSINT DATA:
+        Composite Threat Level: {threat_level}
+        Composite Threat Score: {threat_score}/100
+        
+        Active Signals:
         {signal_text}
         
-        Focus on identifying 'lead time' advantages and regional impacts (specifically UAE and Sri Lanka).
+        Synthesize these signals into a Situational Awareness report. Weight ACLED fatalities and Twitter Tier 1 spikes highest. Identify potential 'lead time' advantages for Sri Lanka (SL) and UAE markets.
         """
 
         try:
@@ -207,7 +218,7 @@ class MarketIntelligence:
             return response.text
         except Exception as e:
             logger.error(f"Geopolitical synthesis error: {e}")
-            return "Error synthesizing threat level."
+            return "Error synthesizing threat level analysis."
 
 # Singleton instance
 intelligence_engine: Optional[MarketIntelligence] = None
