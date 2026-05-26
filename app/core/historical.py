@@ -84,31 +84,40 @@ def get_historical_prices(
             logger.warning(f"[historical] No data for ticker={ticker}")
             return []
 
-        result = []
-        for index, row in data.iterrows():
-            try:
-                open_val = row["Open"]
-                high_val = row["High"]
-                low_val = row["Low"]
-                close_val = row["Close"]
-                vol_val = row["Volume"]
-                
-                if hasattr(open_val, "iloc"): open_val = open_val.iloc[0]
-                if hasattr(high_val, "iloc"): high_val = high_val.iloc[0]
-                if hasattr(low_val, "iloc"): low_val = low_val.iloc[0]
-                if hasattr(close_val, "iloc"): close_val = close_val.iloc[0]
-                if hasattr(vol_val, "iloc"): vol_val = vol_val.iloc[0]
-                
-                result.append({
-                    "date": index.strftime("%Y-%m-%dT%H:%M:%S"),
-                    "open": float(open_val),
-                    "high": float(high_val),
-                    "low": float(low_val),
-                    "price": float(close_val),
-                    "volume": float(vol_val),
-                })
-            except Exception as row_err:
-                logger.warning(f"[historical] Skipping row for {ticker}: {row_err}")
+        # Vectorized dataframe processing for performance optimization (replacing iterrows)
+        # Flatten MultiIndex columns if present (yfinance returns MultiIndex occasionally)
+        df_clean = data.copy()
+        if isinstance(df_clean.columns, pd.MultiIndex):
+            df_clean.columns = df_clean.columns.get_level_values(0)
+
+        # Reset index to make the date accessible as a column
+        # yfinance typically uses 'Date' as the index name
+        df_clean = df_clean.reset_index(names='date')
+        if 'date' not in df_clean.columns:
+             # Fallback if names='date' didn't work as expected
+             date_col = df_clean.columns[0]
+             df_clean = df_clean.rename(columns={date_col: 'date'})
+
+        # Convert date to formatted string and rename columns
+        df_clean['date'] = df_clean['date'].dt.strftime("%Y-%m-%dT%H:%M:%S")
+        df_clean = df_clean.rename(columns={
+            'Open': 'open',
+            'High': 'high',
+            'Low': 'low',
+            'Close': 'price',
+            'Volume': 'volume'
+        })
+
+        # Convert numeric columns to float explicitly
+        for col in ['open', 'high', 'low', 'price', 'volume']:
+            if col in df_clean.columns:
+                df_clean[col] = df_clean[col].astype(float)
+
+        # Select required columns and convert to list of dicts
+        cols = ['date', 'open', 'high', 'low', 'price', 'volume']
+        # Only keep columns that actually exist to avoid KeyError
+        cols = [c for c in cols if c in df_clean.columns]
+        result = df_clean[cols].to_dict('records')
 
         logger.info(f"[historical] Retrieved {len(result)} points for {ticker}")
         return result
