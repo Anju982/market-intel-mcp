@@ -268,20 +268,35 @@ class TickerResolver:
             logger.warning("Gemini API key not found. LLM resolution disabled.")
             
         self.cache = TickerCache()
+        from collections import OrderedDict
+        self._memory_cache = OrderedDict()
+        self._memory_cache_max_size = 1000
 
     def normalize_input(self, text: str) -> str:
         text = text.lower().strip()
         text = re.sub(r'[^\w\s\.\-&]', '', text)
         return text
 
+    def _update_memory_cache(self, key: str, value: Any) -> None:
+        if key in self._memory_cache:
+            self._memory_cache.move_to_end(key)
+        self._memory_cache[key] = value
+        if len(self._memory_cache) > self._memory_cache_max_size:
+            self._memory_cache.popitem(last=False)
+
     async def resolve(self, user_input: str) -> Dict[str, Any]:
         normalized = self.normalize_input(user_input)
         
+        if normalized in self._memory_cache:
+            self._memory_cache.move_to_end(normalized)
+            return self._memory_cache[normalized]
+
         # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
             self.cache.store(user_input, result)
+            self._update_memory_cache(normalized, result)
             return result
             
         # 2. RESOLVED_TABLE exact key match
@@ -289,6 +304,7 @@ class TickerResolver:
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
             self.cache.store(user_input, result)
+            self._update_memory_cache(normalized, result)
             return result
             
         # 3. Vector cache search
@@ -296,6 +312,7 @@ class TickerResolver:
             loop = asyncio.get_running_loop()
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             if cached:
+                self._update_memory_cache(normalized, cached)
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
@@ -304,12 +321,14 @@ class TickerResolver:
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
             self.cache.store(user_input, result)
+            self._update_memory_cache(normalized, result)
             return result
             
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
             self.cache.store(user_input, search_result)
+            self._update_memory_cache(normalized, search_result)
             return search_result
 
         # 6. Gemini LLM fallback
@@ -317,9 +336,12 @@ class TickerResolver:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
                 self.cache.store(user_input, result)
+                self._update_memory_cache(normalized, result)
                 return result
 
-        return self._build_failed_response(user_input)
+        failed_response = self._build_failed_response(user_input)
+        self._update_memory_cache(normalized, failed_response)
+        return failed_response
 
     async def _resolve_via_search(self, query: str) -> Optional[Dict[str, Any]]:
         """
