@@ -6,6 +6,7 @@ import re
 import hashlib
 from typing import Dict, Optional, Any, Set
 from google import genai
+from collections import OrderedDict
 from app.core.ticker_cache import TickerCache
 
 logger = logging.getLogger(__name__)
@@ -268,27 +269,55 @@ class TickerResolver:
             logger.warning("Gemini API key not found. LLM resolution disabled.")
             
         self.cache = TickerCache()
+        self._l1_cache = OrderedDict()
+        self._l1_max_size = 1000
 
     def normalize_input(self, text: str) -> str:
         text = text.lower().strip()
         text = re.sub(r'[^\w\s\.\-&]', '', text)
         return text
 
+    def _update_caches(self, normalized_key: str, original_input: str, result: Dict[str, Any]):
+        self._l1_cache[normalized_key] = result
+        self._l1_cache.move_to_end(normalized_key)
+        if len(self._l1_cache) > self._l1_max_size:
+            self._l1_cache.popitem(last=False)
+
+        try:
+            def _log_if_error(fut):
+                if not fut.cancelled() and fut.exception():
+                    logger.error(f"Background cache.store failed: {fut.exception()}")
+
+            loop = asyncio.get_running_loop()
+            future = loop.run_in_executor(None, self.cache.store, original_input, result)
+
+            # Use asyncio.ensure_future or handle wrapper if needed, but for standard Futures:
+            # We can't directly add_done_callback to a concurrent.futures.Future if it's not wrapped in asyncio Future in all python versions cleanly,
+            # actually run_in_executor returns an asyncio.Future wrapping the concurrent future.
+            future.add_done_callback(_log_if_error)
+        except Exception as e:
+            logger.error(f"Failed to submit cache.store to executor: {e}")
+
     async def resolve(self, user_input: str) -> Dict[str, Any]:
         normalized = self.normalize_input(user_input)
         
+        if normalized in self._l1_cache:
+            self._l1_cache.move_to_end(normalized)
+            return self._l1_cache[normalized]
+
+
         # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
-            self.cache.store(user_input, result)
+            self._update_caches(normalized, user_input, result)
             return result
             
         # 2. RESOLVED_TABLE exact key match
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
-            self.cache.store(user_input, result)
+            self._update_caches(normalized, user_input, result)
             return result
             
         # 3. Vector cache search
@@ -296,6 +325,10 @@ class TickerResolver:
             loop = asyncio.get_running_loop()
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             if cached:
+                self._l1_cache[normalized] = cached
+                self._l1_cache.move_to_end(normalized)
+                if len(self._l1_cache) > self._l1_max_size:
+                    self._l1_cache.popitem(last=False)
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
@@ -303,20 +336,20 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
-            self.cache.store(user_input, result)
+            self._update_caches(normalized, user_input, result)
             return result
             
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
-            self.cache.store(user_input, search_result)
+            self._update_caches(normalized, user_input, search_result)
             return search_result
 
         # 6. Gemini LLM fallback
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
-                self.cache.store(user_input, result)
+                self._update_caches(normalized, user_input, result)
                 return result
 
         return self._build_failed_response(user_input)
