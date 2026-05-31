@@ -3,6 +3,8 @@ import logging
 import hashlib
 from datetime import datetime
 from typing import Dict, Any, Optional
+from collections import OrderedDict
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +20,9 @@ class TickerCache:
     def __init__(self, persist_dir: str = "./data/ticker_cache"):
         self.persist_dir = persist_dir
         self.collection = None
+        self.l1_cache = OrderedDict()
+        self.l1_max_size = 1000
+        self.l1_lock = threading.Lock()
         
         if not CHROMADB_AVAILABLE:
             return
@@ -43,6 +48,14 @@ class TickerCache:
         Embed `query` and search the collection.
         Return the best matching resolution dict if similarity >= threshold.
         """
+        clean_query = query.lower().strip()
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                resolution = self.l1_cache.pop(clean_query)
+                self.l1_cache[clean_query] = resolution
+                logger.info(f"L1 Cache hit for '{query}'")
+                return resolution
+
         if not self.collection:
             return None
             
@@ -93,6 +106,19 @@ class TickerCache:
 
         try:
             clean_query = query.lower().strip()
+
+            # L1 Cache handling
+            with self.l1_lock:
+                if clean_query in self.l1_cache:
+                    existing = self.l1_cache[clean_query]
+                    if existing.get("key") == resolution.get("key"):
+                        return # Redundant store, skip disk I/O
+                    self.l1_cache.pop(clean_query)
+
+                self.l1_cache[clean_query] = resolution
+                if len(self.l1_cache) > self.l1_max_size:
+                    self.l1_cache.popitem(last=False)
+
             doc_id = hashlib.sha256(clean_query.encode()).hexdigest()[:16]
             
             metadata = {
@@ -118,8 +144,14 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key`.
         """
+        # Invalidate L1 cache
+        with self.l1_lock:
+            keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for q in keys_to_delete:
+                del self.l1_cache[q]
+
         if not self.collection:
-            return 0
+            return len(keys_to_delete)
             
         try:
             results = self.collection.get(where={"key": key})
