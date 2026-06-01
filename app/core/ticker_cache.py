@@ -3,6 +3,8 @@ import logging
 import hashlib
 from datetime import datetime
 from typing import Dict, Any, Optional
+from collections import OrderedDict
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -15,9 +17,12 @@ except ImportError:
     CHROMADB_AVAILABLE = False
 
 class TickerCache:
-    def __init__(self, persist_dir: str = "./data/ticker_cache"):
+    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
+        self._l1_cache = OrderedDict()
+        self._l1_lock = threading.Lock()
+        self.max_l1_size = max_l1_size
         
         if not CHROMADB_AVAILABLE:
             return
@@ -43,6 +48,13 @@ class TickerCache:
         Embed `query` and search the collection.
         Return the best matching resolution dict if similarity >= threshold.
         """
+        clean_query = query.lower().strip()
+
+        with self._l1_lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                return self._l1_cache[clean_query]
+
         if not self.collection:
             return None
             
@@ -93,6 +105,13 @@ class TickerCache:
 
         try:
             clean_query = query.lower().strip()
+
+            with self._l1_lock:
+                self._l1_cache[clean_query] = resolution
+                self._l1_cache.move_to_end(clean_query)
+                if len(self._l1_cache) > self.max_l1_size:
+                    self._l1_cache.popitem(last=False)
+
             doc_id = hashlib.sha256(clean_query.encode()).hexdigest()[:16]
             
             metadata = {
@@ -118,6 +137,11 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key`.
         """
+        with self._l1_lock:
+            keys_to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self._l1_cache[k]
+
         if not self.collection:
             return 0
             

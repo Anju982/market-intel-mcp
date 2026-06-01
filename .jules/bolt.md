@@ -1,0 +1,3 @@
+## 2024-05-18 - TickerCache ChromaDB Synchronous Bottleneck
+**Learning:** ChromaDB operations in this codebase (`TickerCache.store` and `search`) are synchronous and I/O bound. Calling them directly inside the async event loop (like in `TickerResolver.resolve`) causes significant blocking bottlenecks, degrading overall application responsiveness.
+**Action:** Always offload synchronous blocking I/O (like ChromaDB operations) to `loop.run_in_executor` in async contexts. Add thread-safe L1 caches (e.g. `OrderedDict` with `threading.Lock()`) to mitigate slow fallback calls, ensuring shared structures are protected since `OrderedDict` is not inherently thread-safe.
