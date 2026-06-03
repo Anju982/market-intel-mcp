@@ -277,23 +277,24 @@ class TickerResolver:
     async def resolve(self, user_input: str) -> Dict[str, Any]:
         normalized = self.normalize_input(user_input)
         
+        loop = asyncio.get_running_loop()
+
         # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
-            self.cache.store(user_input, result)
+            await loop.run_in_executor(None, self.cache.store, user_input, result)
             return result
             
         # 2. RESOLVED_TABLE exact key match
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
-            self.cache.store(user_input, result)
+            await loop.run_in_executor(None, self.cache.store, user_input, result)
             return result
             
         # 3. Vector cache search
         try:
-            loop = asyncio.get_running_loop()
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             if cached:
                 return cached
@@ -303,20 +304,20 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
-            self.cache.store(user_input, result)
+            await loop.run_in_executor(None, self.cache.store, user_input, result)
             return result
             
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
-            self.cache.store(user_input, search_result)
+            await loop.run_in_executor(None, self.cache.store, user_input, search_result)
             return search_result
 
         # 6. Gemini LLM fallback
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
-                self.cache.store(user_input, result)
+                await loop.run_in_executor(None, self.cache.store, user_input, result)
                 return result
 
         return self._build_failed_response(user_input)
