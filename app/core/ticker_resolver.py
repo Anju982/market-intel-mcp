@@ -4,6 +4,8 @@ import logging
 import asyncio
 import re
 import hashlib
+import threading
+from collections import OrderedDict
 from typing import Dict, Optional, Any, Set
 from google import genai
 from app.core.ticker_cache import TickerCache
@@ -268,6 +270,9 @@ class TickerResolver:
             logger.warning("Gemini API key not found. LLM resolution disabled.")
             
         self.cache = TickerCache()
+        self.l1_cache = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.l1_max_size = 1000
 
     def normalize_input(self, text: str) -> str:
         text = text.lower().strip()
@@ -277,25 +282,46 @@ class TickerResolver:
     async def resolve(self, user_input: str) -> Dict[str, Any]:
         normalized = self.normalize_input(user_input)
         
+        # 0. Check L1 cache
+        with self.l1_lock:
+            if normalized in self.l1_cache:
+                # Move to end to mark as recently used
+                self.l1_cache.move_to_end(normalized)
+                return self.l1_cache[normalized]
+
+        loop = asyncio.get_running_loop()
+
+        def store_result(result):
+            # Store in L1 Cache
+            with self.l1_lock:
+                self.l1_cache[normalized] = result
+                if len(self.l1_cache) > self.l1_max_size:
+                    self.l1_cache.popitem(last=False)
+            # Store in Vector Cache asynchronously
+            loop.run_in_executor(None, self.cache.store, user_input, result)
+
         # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
-            self.cache.store(user_input, result)
+            store_result(result)
             return result
             
         # 2. RESOLVED_TABLE exact key match
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
-            self.cache.store(user_input, result)
+            store_result(result)
             return result
             
         # 3. Vector cache search
         try:
-            loop = asyncio.get_running_loop()
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             if cached:
+                with self.l1_lock:
+                    self.l1_cache[normalized] = cached
+                    if len(self.l1_cache) > self.l1_max_size:
+                        self.l1_cache.popitem(last=False)
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
@@ -303,20 +329,20 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
-            self.cache.store(user_input, result)
+            store_result(result)
             return result
             
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
-            self.cache.store(user_input, search_result)
+            store_result(search_result)
             return search_result
 
         # 6. Gemini LLM fallback
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
-                self.cache.store(user_input, result)
+                store_result(result)
                 return result
 
         return self._build_failed_response(user_input)
@@ -417,6 +443,12 @@ Symbol Examples:
 
     def invalidate_cache(self, key: str) -> int:
         """Remove all cache entries for a canonical key. Returns count deleted."""
+        with self.l1_lock:
+            # Create a list of keys to delete since we can't mutate dict during iteration
+            to_delete = [k for k, v in self.l1_cache.items() if v.get("key") == key]
+            for k in to_delete:
+                del self.l1_cache[k]
+
         return self.cache.invalidate(key)
 
 # Singleton
