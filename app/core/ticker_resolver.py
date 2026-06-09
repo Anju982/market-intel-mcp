@@ -4,6 +4,8 @@ import logging
 import asyncio
 import re
 import hashlib
+import threading
+from collections import OrderedDict
 from typing import Dict, Optional, Any, Set
 from google import genai
 from app.core.ticker_cache import TickerCache
@@ -269,26 +271,55 @@ class TickerResolver:
             
         self.cache = TickerCache()
 
+        # Thread-safe L1 memory cache (max 1000 items)
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.l1_max_size = 1000
+
     def normalize_input(self, text: str) -> str:
         text = text.lower().strip()
         text = re.sub(r'[^\w\s\.\-&]', '', text)
         return text
 
+    def _store_result(self, user_input: str, result: Dict[str, Any]) -> None:
+        """Stores result in L1 cache and offloads ChromaDB store to executor."""
+        # Update L1 cache safely
+        with self.l1_lock:
+            self.l1_cache[user_input] = result
+            self.l1_cache.move_to_end(user_input)
+            if len(self.l1_cache) > self.l1_max_size:
+                self.l1_cache.popitem(last=False)
+
+        # Offload blocking ChromaDB write
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self.cache.store, user_input, result)
+        except RuntimeError:
+            # If no running loop, just run synchronously (e.g. in some sync tests)
+            self.cache.store(user_input, result)
+
     async def resolve(self, user_input: str) -> Dict[str, Any]:
+        # 0. Check L1 Memory Cache (Fastest)
+        with self.l1_lock:
+            if user_input in self.l1_cache:
+                # Move to end to maintain LRU property
+                self.l1_cache.move_to_end(user_input)
+                return self.l1_cache[user_input]
+
         normalized = self.normalize_input(user_input)
         
         # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
-            self.cache.store(user_input, result)
+            self._store_result(user_input, result)
             return result
             
         # 2. RESOLVED_TABLE exact key match
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
-            self.cache.store(user_input, result)
+            self._store_result(user_input, result)
             return result
             
         # 3. Vector cache search
@@ -296,6 +327,8 @@ class TickerResolver:
             loop = asyncio.get_running_loop()
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             if cached:
+                # If found in L2, backfill L1
+                self._store_result(user_input, cached)
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
@@ -303,20 +336,20 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
-            self.cache.store(user_input, result)
+            self._store_result(user_input, result)
             return result
             
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
-            self.cache.store(user_input, search_result)
+            self._store_result(user_input, search_result)
             return search_result
 
         # 6. Gemini LLM fallback
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
-                self.cache.store(user_input, result)
+                self._store_result(user_input, result)
                 return result
 
         return self._build_failed_response(user_input)
@@ -417,6 +450,16 @@ Symbol Examples:
 
     def invalidate_cache(self, key: str) -> int:
         """Remove all cache entries for a canonical key. Returns count deleted."""
+        # Clear matching entries from L1 cache
+        with self.l1_lock:
+            keys_to_delete = [
+                k for k, v in self.l1_cache.items()
+                if v.get("key") == key
+            ]
+            for k in keys_to_delete:
+                del self.l1_cache[k]
+
+        # Invalidate L2 cache synchronously
         return self.cache.invalidate(key)
 
 # Singleton
