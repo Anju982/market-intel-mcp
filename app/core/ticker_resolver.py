@@ -291,7 +291,12 @@ class TickerResolver:
             self.cache.store(user_input, result)
             return result
             
-        # 3. Vector cache search
+        # 3. Fast L1 cache check
+        l1_cached = self.cache.get_l1(normalized)
+        if l1_cached:
+            return l1_cached
+
+        # 4. Vector cache search
         try:
             loop = asyncio.get_running_loop()
             cached = await loop.run_in_executor(None, self.cache.search, normalized)

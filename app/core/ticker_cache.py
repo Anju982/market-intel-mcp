@@ -3,6 +3,9 @@ import logging
 import hashlib
 from datetime import datetime
 from typing import Dict, Any, Optional
+from collections import OrderedDict
+import threading
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +22,11 @@ class TickerCache:
         self.persist_dir = persist_dir
         self.collection = None
         
+        self._l1_cache = OrderedDict()
+        self._l1_lock = threading.Lock()
+        self._l1_max_size = 1000
+        self._chroma_write_lock = threading.Lock()
+
         if not CHROMADB_AVAILABLE:
             return
 
@@ -37,6 +45,17 @@ class TickerCache:
         except Exception as e:
             logger.error(f"Failed to initialize ChromaDB: {e}")
             self.collection = None
+
+    def get_l1(self, query: str) -> Optional[Dict[str, Any]]:
+        clean_query = query.lower().strip()
+        with self._l1_lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                res = dict(self._l1_cache[clean_query])
+                res["matched_via"] = "vector_cache"
+                logger.info(f"L1 Cache hit for '{query}'")
+                return res
+        return None
 
     def search(self, query: str, threshold: float = 0.65) -> Optional[Dict[str, Any]]:
         """
@@ -71,6 +90,15 @@ class TickerCache:
                     "matched_via": "vector_cache"
                 }
                 logger.info(f"Cache hit for '{query}' (similarity: {similarity:.4f})")
+
+                # Promote to L1
+                clean_query = query.lower().strip()
+                with self._l1_lock:
+                    self._l1_cache[clean_query] = resolution
+                    self._l1_cache.move_to_end(clean_query)
+                    if len(self._l1_cache) > self._l1_max_size:
+                        self._l1_cache.popitem(last=False)
+
                 return resolution
                 
             return None
@@ -82,17 +110,31 @@ class TickerCache:
         """
         Store a successful resolution in the cache.
         """
-        if not self.collection:
-            return
-            
         if not resolution.get("key") or resolution.get("confidence") == "none":
             return
             
         if resolution.get("matched_via") == "failed":
             return
 
+        clean_query = query.lower().strip()
+        with self._l1_lock:
+            self._l1_cache[clean_query] = resolution
+            self._l1_cache.move_to_end(clean_query)
+            if len(self._l1_cache) > self._l1_max_size:
+                self._l1_cache.popitem(last=False)
+
+        if not self.collection:
+            return
+
+        # Offload ChromaDB I/O if event loop is running
         try:
-            clean_query = query.lower().strip()
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self._store_chroma, clean_query, resolution)
+        except RuntimeError:
+            self._store_chroma(clean_query, resolution)
+
+    def _store_chroma(self, clean_query: str, resolution: Dict[str, Any]) -> None:
+        try:
             doc_id = hashlib.sha256(clean_query.encode()).hexdigest()[:16]
             
             metadata = {
@@ -105,11 +147,12 @@ class TickerCache:
                 "stored_at": datetime.now().isoformat()
             }
             
-            self.collection.upsert(
-                ids=[doc_id],
-                documents=[clean_query],
-                metadatas=[metadata]
-            )
+            with self._chroma_write_lock:
+                self.collection.upsert(
+                    ids=[doc_id],
+                    documents=[clean_query],
+                    metadatas=[metadata]
+                )
             logger.info(f"Stored resolution for '{clean_query}' in cache.")
         except Exception as e:
             logger.error(f"Cache store error: {e}")
@@ -118,8 +161,13 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key`.
         """
+        with self._l1_lock:
+            to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in to_remove:
+                del self._l1_cache[k]
+
         if not self.collection:
-            return 0
+            return len(to_remove)
             
         try:
             results = self.collection.get(where={"key": key})
