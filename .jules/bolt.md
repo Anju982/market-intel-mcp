@@ -1,0 +1,4 @@
+## 2024-05-19 - Synchronous ChromaDB blocks the async event loop
+
+**Learning:** ChromaDB operations in this codebase (like `TickerCache.store` or `upsert`) are synchronous and I/O bound. Calling them directly inside the async event loop causes significant blocking bottlenecks. In addition, calling `asyncio.to_thread` or running ChromaDB off the main thread can lead to SQLite "database is locked" errors during concurrent operations.
+**Action:** Always wrap `chromadb.PersistentClient` operations in `threading.Lock()` when accessing from multiple threads to prevent SQLite deadlocks. Implement an in-memory L1 cache (`OrderedDict`) to instantly resolve hits and offload the L2 ChromaDB storage to background threads using `threading.Thread(target=...)`. Since `OrderedDict` is also not thread-safe, wrap it in its own `threading.Lock()` as well. Ensure L2 search hits are promoted back up to L1 to maximize speed on subsequent hits.
