@@ -6,6 +6,7 @@ import re
 import hashlib
 from typing import Dict, Optional, Any, Set
 from google import genai
+import yfinance as yf
 from app.core.ticker_cache import TickerCache
 
 logger = logging.getLogger(__name__)
