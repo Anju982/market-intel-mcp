@@ -1,0 +1,3 @@
+## 2024-06-15 - ChromaDB synchronous I/O blocking the async loop
+**Learning:** ChromaDB operations (`search`, `store`, `upsert`) are synchronous and heavily I/O bound. When invoked directly inside the `asyncio` event loop (e.g., during ticker resolution caching), they block the main thread, causing significant performance bottlenecks and increasing latency on hot paths.
+**Action:** Always implement an in-memory L1 cache (e.g., `OrderedDict`) for hot paths and offload L2 (ChromaDB) mutations/upserts to a managed background thread pool (`ThreadPoolExecutor`). Protect shared L1 cache objects with `threading.Lock()` to ensure thread safety when using `OrderedDict`. Protect ChromaDB access with a dedicated lock to avoid SQLite 'database is locked' errors.
