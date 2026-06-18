@@ -1,0 +1,3 @@
+## 2024-05-24 - [Thread Pool and Locks for ChromaDB Vector Cache]
+**Learning:** Offloading synchronous ChromaDB writes safely without blocking event loops is not only about using asynchronous functions; it requires managed thread pooling and strict SQLite concurrency locks to avoid "database is locked" errors and race conditions in concurrent reads/writes from L1 caching.
+**Action:** Always implement L1 caching when accessing slower disk-based L2 DBs like ChromaDB. Ensure un-thread-safe data structures like OrderedDict use explicit threading locks, and use a ThreadPoolExecutor for offloaded queries rather than naked asyncio.run_in_executor where thread pooling sizes cannot be easily controlled locally.
