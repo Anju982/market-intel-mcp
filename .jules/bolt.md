@@ -1,3 +1,8 @@
+## 2024-06-10 - ChromaDB sync bottleneck
+
+**Learning:** ChromaDB operations in this codebase are synchronous and I/O bound. Calling them directly (or even inside `run_in_executor`) for cache lookups causes significant blocking bottlenecks in an async event loop environment, slowing down the system dramatically under load.
+
+**Action:** Added an `OrderedDict` L1 in-memory cache wrapped with `threading.Lock()` to intercept lookups immediately without disk I/O. Future optimizations offloading to threads should remember to protect shared memory with threading locks.
 ## 2024-05-18 - TickerResolver ChromaDB Sync Blocking Bottleneck
 **Learning:** The ChromaDB operations used for caching ticker resolutions (via `TickerCache.store` and `search`) are synchronous and I/O-bound. Calling them directly inside the async event loop of `TickerResolver.resolve` creates significant blocking bottlenecks, particularly for high-throughput, concurrent requests typical in the app. Using L1 in-memory caches (like `OrderedDict`) provides massive speedups for frequent accesses.
 **Action:** Always prioritize thread-safe L1 memory caches (using `threading.Lock` to protect `OrderedDict`) for frequently requested data before hitting an external/disk-based store. Offload all blocking synchronous I/O operations (like ChromaDB `store`/`search` writes) to a background thread pool using `asyncio.get_running_loop().run_in_executor()` to preserve the async event loop's responsiveness.

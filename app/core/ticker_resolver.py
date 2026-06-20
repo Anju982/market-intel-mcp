@@ -410,7 +410,12 @@ class TickerResolver:
             self._update_memory_cache(normalized, result)
             return result
             
-        # 3. Vector cache search
+        # 3. Fast L1 cache check
+        l1_cached = self.cache.get_l1(normalized)
+        if l1_cached:
+            return l1_cached
+
+        # 4. Vector cache search
         try:
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             cached = await loop.run_in_executor(None, self.cache.search, normalized) if loop else self.cache.search(normalized)

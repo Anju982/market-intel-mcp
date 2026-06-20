@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 from collections import OrderedDict
 import threading
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,10 @@ class TickerCache:
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
         
+        self._l1_cache = OrderedDict()
+        self._l1_lock = threading.Lock()
+        self._l1_max_size = 1000
+        self._chroma_write_lock = threading.Lock()
         self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self.l1_lock = threading.Lock()
         self.max_l1_size = 1000
@@ -73,6 +78,17 @@ class TickerCache:
         except Exception as e:
             logger.error(f"Failed to initialize ChromaDB: {e}")
             self.collection = None
+
+    def get_l1(self, query: str) -> Optional[Dict[str, Any]]:
+        clean_query = query.lower().strip()
+        with self._l1_lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                res = dict(self._l1_cache[clean_query])
+                res["matched_via"] = "vector_cache"
+                logger.info(f"L1 Cache hit for '{query}'")
+                return res
+        return None
 
     def search(self, query: str, threshold: float = 0.65) -> Optional[Dict[str, Any]]:
         """
@@ -175,6 +191,13 @@ class TickerCache:
                         self._l1_cache.popitem(last=False)
                 logger.info(f"Cache hit for '{query}' (similarity: {similarity:.4f})")
 
+                # Promote to L1
+                clean_query = query.lower().strip()
+                with self._l1_lock:
+                    self._l1_cache[clean_query] = resolution
+                    self._l1_cache.move_to_end(clean_query)
+                    if len(self._l1_cache) > self._l1_max_size:
+                        self._l1_cache.popitem(last=False)
                 # Backfill L1 cache
                 with self.l1_lock:
                     self.l1_cache[clean_query] = resolution
@@ -214,6 +237,10 @@ class TickerCache:
             return
 
         clean_query = query.lower().strip()
+        with self._l1_lock:
+            self._l1_cache[clean_query] = resolution
+            self._l1_cache.move_to_end(clean_query)
+            if len(self._l1_cache) > self._l1_max_size:
 
         # Update L1 cache
         with self.l1_lock:
@@ -245,6 +272,15 @@ class TickerCache:
         if not self.collection:
             return
 
+        # Offload ChromaDB I/O if event loop is running
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self._store_chroma, clean_query, resolution)
+        except RuntimeError:
+            self._store_chroma(clean_query, resolution)
+
+    def _store_chroma(self, clean_query: str, resolution: Dict[str, Any]) -> None:
+        try:
         try:
         # 1. Store in L1 Cache
         with self.l1_lock:
@@ -294,11 +330,12 @@ class TickerCache:
                 "stored_at": datetime.now().isoformat()
             }
             
-            self.collection.upsert(
-                ids=[doc_id],
-                documents=[clean_query],
-                metadatas=[metadata]
-            )
+            with self._chroma_write_lock:
+                self.collection.upsert(
+                    ids=[doc_id],
+                    documents=[clean_query],
+                    metadatas=[metadata]
+                )
             logger.info(f"Stored resolution for '{clean_query}' in cache.")
         except Exception as e:
             logger.error(f"Cache store error: {e}")
@@ -307,6 +344,13 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        with self._l1_lock:
+            to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in to_remove:
+                del self._l1_cache[k]
+
+        if not self.collection:
+            return len(to_remove)
         deleted_count = 0
 
         # Invalidate from L1
