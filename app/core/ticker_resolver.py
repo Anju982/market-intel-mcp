@@ -327,6 +327,7 @@ class TickerResolver:
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
+            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             loop = asyncio.get_running_loop()
             loop.run_in_executor(None, self.cache.store, user_input, result)
@@ -341,6 +342,7 @@ class TickerResolver:
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
+            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             loop = asyncio.get_running_loop()
             loop.run_in_executor(None, self.cache.store, user_input, result)
@@ -368,6 +370,7 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
+            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             loop = asyncio.get_running_loop()
             loop.run_in_executor(None, self.cache.store, user_input, result)
@@ -381,6 +384,7 @@ class TickerResolver:
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
+            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, search_result))
             await loop.run_in_executor(None, self.cache.store, user_input, search_result)
             loop = asyncio.get_running_loop()
             loop.run_in_executor(None, self.cache.store, user_input, search_result)
@@ -395,6 +399,7 @@ class TickerResolver:
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
+                asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
                 await loop.run_in_executor(None, self.cache.store, user_input, result)
                 loop = asyncio.get_running_loop()
                 loop.run_in_executor(None, self.cache.store, user_input, result)

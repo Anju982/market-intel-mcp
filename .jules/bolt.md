@@ -1,3 +1,6 @@
+## 2024-05-18 - Avoid Blocking the Async Event Loop with I/O Cache
+**Learning:** Calling ChromaDB's `upsert` in `TickerCache.store` or `TickerCache.search` directly inside an async event loop causes massive blocking bottlenecks. Since `yfinance` caching uses these methods, we need to offload them and add L1 cache. However, `OrderedDict` is not thread-safe.
+**Action:** When creating in-memory L1 caches or offloading blocking file operations, ensure thread-safe implementation like using a `threading.Lock()` alongside `asyncio.to_thread` for the heavier vector DB stores.
 ## 2024-05-24 - ChromaDB sync blocking in async loop
 **Learning:** ChromaDB operations are synchronous and I/O bound. Calling them directly in an async event loop causes bottlenecks. Using L1 in-memory caches like OrderedDict is beneficial but they aren't thread-safe.
 **Action:** Offload blocking DB ops to loop.run_in_executor and protect shared L1 memory with threading.Lock().

@@ -22,6 +22,8 @@ class TickerCache:
     def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
+        self.max_l1_size = max_l1_size
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self._l1_cache = OrderedDict()
         self._l1_lock = threading.Lock()
         self.max_l1_size = max_l1_size
@@ -65,11 +67,18 @@ class TickerCache:
 
     def search(self, query: str, threshold: float = 0.65) -> Optional[Dict[str, Any]]:
         """
+        First check L1 in-memory cache. If not found, embed `query` and search the collection.
         Search L1 memory cache first, then embed `query` and search the collection.
         Search the L1 memory cache first, then fall back to ChromaDB vector search.
         Return the best matching resolution dict if similarity >= threshold.
         """
         clean_query = query.lower().strip()
+
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                self.l1_cache.move_to_end(clean_query)
+                logger.debug(f"L1 Cache hit for '{clean_query}'")
+                return self.l1_cache[clean_query]
 
         # Check L1 Cache first
         with self._lock:
@@ -145,6 +154,12 @@ class TickerCache:
                         self._l1_cache.popitem(last=False)
                 logger.info(f"Cache hit for '{query}' (similarity: {similarity:.4f})")
 
+                # Promote to L1 cache
+                with self.l1_lock:
+                    self.l1_cache[clean_query] = resolution
+                    self.l1_cache.move_to_end(clean_query)
+                    if len(self.l1_cache) > self.max_l1_size:
+                        self.l1_cache.popitem(last=False)
                 # Backfill L1 Cache
                 with self.l1_lock:
                     self.l1_cache[clean_query] = resolution
@@ -175,6 +190,16 @@ class TickerCache:
         clean_query = query.lower().strip()
 
         # Update L1 Cache
+        with self.l1_lock:
+            self.l1_cache[clean_query] = resolution
+            self.l1_cache.move_to_end(clean_query)
+            if len(self.l1_cache) > self.max_l1_size:
+                self.l1_cache.popitem(last=False)
+
+        if not self.collection:
+            return
+
+        try:
         with self._lock:
             self._l1_cache[clean_query] = resolution
             if len(self._l1_cache) > self.max_l1_size:
@@ -245,6 +270,14 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        with self.l1_lock:
+            # L1 cache maps query -> resolution. We need to find items with resolution["key"] == key
+            keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for q in keys_to_delete:
+                del self.l1_cache[q]
+
+        if not self.collection:
+            return len(keys_to_delete) if 'keys_to_delete' in locals() else 0
         # Invalidate L1 Cache
         with self._lock:
             keys_to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
