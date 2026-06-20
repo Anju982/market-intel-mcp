@@ -1,3 +1,6 @@
+## 2024-06-07 - ChromaDB Vector Search Bottleneck
+**Learning:** The ChromaDB `TickerCache` operations (`search` and `store`) are synchronous and heavily I/O bound. Relying purely on the persistent vector cache for repeated queries creates a significant bottleneck (28s for 100 queries) even when offloaded to threads.
+**Action:** Always complement persistent vector caches like ChromaDB with a thread-safe L1 in-memory LRU cache (`OrderedDict` with `threading.Lock()`) for frequent identical lookups, to drastically reduce I/O and executor overhead.
 ## 2024-05-24 - Thread-safe LRU Cache for Synchronous ChromaDB Bottleneck
 **Learning:** ChromaDB operations (`query`, `upsert`) are synchronous I/O. Calling them inside async contexts without offloading blocks the event loop. Even with `loop.run_in_executor()`, repeated resolutions hit ChromaDB. Adding an L1 in-memory cache drastically reduces disk/db operations, but standard `OrderedDict` is not thread-safe when mutated concurrently from executor threads.
 **Action:** When creating in-memory caches to sit in front of blocking IO handled by `run_in_executor`, always protect the shared L1 structure (`OrderedDict`) with `threading.Lock()`. Furthermore, all synchronous DB writes within `async` functions must be explicitly offloaded via `asyncio.to_thread` or `run_in_executor`.
