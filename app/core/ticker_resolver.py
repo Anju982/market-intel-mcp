@@ -6,6 +6,7 @@ import re
 import hashlib
 from typing import Dict, Optional, Any, Set
 from google import genai
+from collections import OrderedDict
 from app.core.ticker_cache import TickerCache
 
 logger = logging.getLogger(__name__)
@@ -268,11 +269,43 @@ class TickerResolver:
             logger.warning("Gemini API key not found. LLM resolution disabled.")
             
         self.cache = TickerCache()
+        self._l1_cache = OrderedDict()
+        self._l1_max_size = 1000
+        from collections import OrderedDict
+        self._memory_cache = OrderedDict()
+        self._memory_cache_max_size = 1000
 
     def normalize_input(self, text: str) -> str:
         text = text.lower().strip()
         text = re.sub(r'[^\w\s\.\-&]', '', text)
         return text
+
+    def _update_caches(self, normalized_key: str, original_input: str, result: Dict[str, Any]):
+        self._l1_cache[normalized_key] = result
+        self._l1_cache.move_to_end(normalized_key)
+        if len(self._l1_cache) > self._l1_max_size:
+            self._l1_cache.popitem(last=False)
+
+        try:
+            def _log_if_error(fut):
+                if not fut.cancelled() and fut.exception():
+                    logger.error(f"Background cache.store failed: {fut.exception()}")
+
+            loop = asyncio.get_running_loop()
+            future = loop.run_in_executor(None, self.cache.store, original_input, result)
+
+            # Use asyncio.ensure_future or handle wrapper if needed, but for standard Futures:
+            # We can't directly add_done_callback to a concurrent.futures.Future if it's not wrapped in asyncio Future in all python versions cleanly,
+            # actually run_in_executor returns an asyncio.Future wrapping the concurrent future.
+            future.add_done_callback(_log_if_error)
+        except Exception as e:
+            logger.error(f"Failed to submit cache.store to executor: {e}")
+    def _update_memory_cache(self, key: str, value: Any) -> None:
+        if key in self._memory_cache:
+            self._memory_cache.move_to_end(key)
+        self._memory_cache[key] = value
+        if len(self._memory_cache) > self._memory_cache_max_size:
+            self._memory_cache.popitem(last=False)
 
     async def resolve(self, user_input: str) -> Dict[str, Any]:
         normalized = self.normalize_input(user_input)
@@ -281,11 +314,22 @@ class TickerResolver:
         except RuntimeError:
             loop = None
         
+        if normalized in self._l1_cache:
+            self._l1_cache.move_to_end(normalized)
+            return self._l1_cache[normalized]
+
+        if normalized in self._memory_cache:
+            self._memory_cache.move_to_end(normalized)
+            return self._memory_cache[normalized]
+
         # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
             loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
+            self._update_caches(normalized, user_input, result)
+            self.cache.store(user_input, result)
+            self._update_memory_cache(normalized, result)
             return result
             
         # 2. RESOLVED_TABLE exact key match
@@ -293,12 +337,20 @@ class TickerResolver:
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
             loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
+            self._update_caches(normalized, user_input, result)
+            self.cache.store(user_input, result)
+            self._update_memory_cache(normalized, result)
             return result
             
         # 3. Vector cache search
         try:
             cached = await loop.run_in_executor(None, self.cache.search, normalized) if loop else self.cache.search(normalized)
             if cached:
+                self._l1_cache[normalized] = cached
+                self._l1_cache.move_to_end(normalized)
+                if len(self._l1_cache) > self._l1_max_size:
+                    self._l1_cache.popitem(last=False)
+                self._update_memory_cache(normalized, cached)
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
@@ -307,12 +359,18 @@ class TickerResolver:
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
             loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
+            self._update_caches(normalized, user_input, result)
+            self.cache.store(user_input, result)
+            self._update_memory_cache(normalized, result)
             return result
             
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
             loop.run_in_executor(None, self.cache.store, user_input, search_result) if loop else self.cache.store(user_input, search_result)
+            self._update_caches(normalized, user_input, search_result)
+            self.cache.store(user_input, search_result)
+            self._update_memory_cache(normalized, search_result)
             return search_result
 
         # 6. Gemini LLM fallback
@@ -320,9 +378,14 @@ class TickerResolver:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
                 loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
+                self._update_caches(normalized, user_input, result)
+                self.cache.store(user_input, result)
+                self._update_memory_cache(normalized, result)
                 return result
 
-        return self._build_failed_response(user_input)
+        failed_response = self._build_failed_response(user_input)
+        self._update_memory_cache(normalized, failed_response)
+        return failed_response
 
     async def _resolve_via_search(self, query: str) -> Optional[Dict[str, Any]]:
         """
