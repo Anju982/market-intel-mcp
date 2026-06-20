@@ -1,3 +1,19 @@
 {
-  "high_alert": ["blackout", "airspace", "mobilization", "border", "missile", "evacuation"]
+  "tier1_critical": [
+    "airspace closure", "blackout", "mobilization", "nuclear alert",
+    "port blockade", "strait closure", "emergency session", "martial law"
+  ],
+  "tier2_high": [
+    "border crossing", "warships", "missile test", "sanctions",
+    "embassy evacuation", "ceasefire collapse", "coup", "assassination"
+  ],
+  "tier3_watch": [
+    "protests", "fuel shortage", "power outage", "internet disruption",
+    "currency collapse", "bank run", "troop movement", "naval exercise"
+  ],
+  "pizza_index_targets": {
+    "us_gov": ["pentagon", "white house", "langley", "foggy bottom"],
+    "middle_east": ["riyadh", "abu dhabi", "tehran", "tel aviv"],
+    "south_asia": ["colombo", "new delhi", "islamabad", "beijing"]
+  }
 }
