@@ -327,6 +327,7 @@ class TickerResolver:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
             loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self.cache.store, user_input, result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
             self._update_caches(normalized, user_input, result)
@@ -339,6 +340,7 @@ class TickerResolver:
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
             loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self.cache.store, user_input, result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
             self._update_caches(normalized, user_input, result)
@@ -363,6 +365,7 @@ class TickerResolver:
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
             loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self.cache.store, user_input, result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
             self._update_caches(normalized, user_input, result)
@@ -374,6 +377,7 @@ class TickerResolver:
         search_result = await self._resolve_via_search(normalized)
         if search_result:
             loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self.cache.store, user_input, search_result)
             await loop.run_in_executor(None, self.cache.store, user_input, search_result)
             loop.run_in_executor(None, self.cache.store, user_input, search_result) if loop else self.cache.store(user_input, search_result)
             self._update_caches(normalized, user_input, search_result)
@@ -386,6 +390,7 @@ class TickerResolver:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
                 loop = asyncio.get_running_loop()
+                loop.run_in_executor(None, self.cache.store, user_input, result)
                 await loop.run_in_executor(None, self.cache.store, user_input, result)
                 loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
                 self._update_caches(normalized, user_input, result)
