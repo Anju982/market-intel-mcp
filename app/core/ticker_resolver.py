@@ -280,11 +280,32 @@ class TickerResolver:
         self._memory_cache = OrderedDict()
         self._memory_cache_max_size = 1000
 
+        # Thread-safe L1 memory cache (max 1000 items)
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.l1_max_size = 1000
+
     def normalize_input(self, text: str) -> str:
         text = text.lower().strip()
         text = re.sub(r'[^\w\s\.\-&]', '', text)
         return text
 
+    def _store_result(self, user_input: str, result: Dict[str, Any]) -> None:
+        """Stores result in L1 cache and offloads ChromaDB store to executor."""
+        # Update L1 cache safely
+        with self.l1_lock:
+            self.l1_cache[user_input] = result
+            self.l1_cache.move_to_end(user_input)
+            if len(self.l1_cache) > self.l1_max_size:
+                self.l1_cache.popitem(last=False)
+
+        # Offload blocking ChromaDB write
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self.cache.store, user_input, result)
+        except RuntimeError:
+            # If no running loop, just run synchronously (e.g. in some sync tests)
+            self.cache.store(user_input, result)
     def _update_caches(self, normalized_key: str, original_input: str, result: Dict[str, Any]):
         self._l1_cache[normalized_key] = result
         self._l1_cache.move_to_end(normalized_key)
@@ -313,6 +334,13 @@ class TickerResolver:
             self._memory_cache.popitem(last=False)
 
     async def resolve(self, user_input: str) -> Dict[str, Any]:
+        # 0. Check L1 Memory Cache (Fastest)
+        with self.l1_lock:
+            if user_input in self.l1_cache:
+                # Move to end to maintain LRU property
+                self.l1_cache.move_to_end(user_input)
+                return self.l1_cache[user_input]
+
         normalized = self.normalize_input(user_input)
         loop = asyncio.get_running_loop()
         try:
@@ -350,6 +378,7 @@ class TickerResolver:
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
+            self._store_result(user_input, result)
             store_result(result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
@@ -367,6 +396,7 @@ class TickerResolver:
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
+            self._store_result(user_input, result)
             store_result(result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
@@ -385,6 +415,8 @@ class TickerResolver:
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             cached = await loop.run_in_executor(None, self.cache.search, normalized) if loop else self.cache.search(normalized)
             if cached:
+                # If found in L2, backfill L1
+                self._store_result(user_input, cached)
                 with self.l1_lock:
                     self.l1_cache[normalized] = cached
                     if len(self.l1_cache) > self.l1_max_size:
@@ -401,6 +433,7 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
+            self._store_result(user_input, result)
             store_result(result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
             asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
@@ -417,6 +450,7 @@ class TickerResolver:
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
+            self._store_result(user_input, search_result)
             store_result(search_result)
             await loop.run_in_executor(None, self.cache.store, user_input, search_result)
             asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, search_result))
@@ -434,6 +468,7 @@ class TickerResolver:
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
+                self._store_result(user_input, result)
                 store_result(result)
                 await loop.run_in_executor(None, self.cache.store, user_input, result)
                 asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
@@ -547,6 +582,16 @@ Symbol Examples:
 
     def invalidate_cache(self, key: str) -> int:
         """Remove all cache entries for a canonical key. Returns count deleted."""
+        # Clear matching entries from L1 cache
+        with self.l1_lock:
+            keys_to_delete = [
+                k for k, v in self.l1_cache.items()
+                if v.get("key") == key
+            ]
+            for k in keys_to_delete:
+                del self.l1_cache[k]
+
+        # Invalidate L2 cache synchronously
         with self.l1_lock:
             # Create a list of keys to delete since we can't mutate dict during iteration
             to_delete = [k for k, v in self.l1_cache.items() if v.get("key") == key]
