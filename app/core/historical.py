@@ -84,31 +84,30 @@ def get_historical_prices(
             logger.warning(f"[historical] No data for ticker={ticker}")
             return []
 
-        result = []
-        for index, row in data.iterrows():
-            try:
-                open_val = row["Open"]
-                high_val = row["High"]
-                low_val = row["Low"]
-                close_val = row["Close"]
-                vol_val = row["Volume"]
-                
-                if hasattr(open_val, "iloc"): open_val = open_val.iloc[0]
-                if hasattr(high_val, "iloc"): high_val = high_val.iloc[0]
-                if hasattr(low_val, "iloc"): low_val = low_val.iloc[0]
-                if hasattr(close_val, "iloc"): close_val = close_val.iloc[0]
-                if hasattr(vol_val, "iloc"): vol_val = vol_val.iloc[0]
-                
-                result.append({
-                    "date": index.strftime("%Y-%m-%dT%H:%M:%S"),
-                    "open": float(open_val),
-                    "high": float(high_val),
-                    "low": float(low_val),
-                    "price": float(close_val),
-                    "volume": float(vol_val),
-                })
-            except Exception as row_err:
-                logger.warning(f"[historical] Skipping row for {ticker}: {row_err}")
+        if isinstance(data.columns, pd.MultiIndex):
+            data.columns = data.columns.get_level_values(0)
+
+        # Handle duplicate columns if any exist
+        data = data.loc[:, ~data.columns.duplicated()]
+
+        dates = data.index.strftime("%Y-%m-%dT%H:%M:%S").tolist()
+        opens = data["Open"].astype(float).tolist()
+        highs = data["High"].astype(float).tolist()
+        lows = data["Low"].astype(float).tolist()
+        closes = data["Close"].astype(float).tolist()
+        volumes = data["Volume"].astype(float).tolist()
+
+        result = [
+            {
+                "date": d,
+                "open": o,
+                "high": h,
+                "low": l,
+                "price": c,
+                "volume": v
+            }
+            for d, o, h, l, c, v in zip(dates, opens, highs, lows, closes, volumes)
+        ]
 
         logger.info(f"[historical] Retrieved {len(result)} points for {ticker}")
         return result
