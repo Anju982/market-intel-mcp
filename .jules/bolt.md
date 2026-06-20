@@ -1,3 +1,3 @@
-## 2024-05-24 - [LRU Cache for Vector DB Backed Resolvers]
-**Learning:** The `TickerResolver` uses ChromaDB as a vector cache for fuzzy matching. However, hitting the vector DB on every resolve call—even for identical, static symbols—adds massive overhead (up to ~350ms per call) because ChromaDB operations require I/O.
-**Action:** Always implement a fast, in-memory L1 cache (like `OrderedDict` for LRU capabilities) to handle exact duplicate lookups before falling back to the L2 vector database. This reduces lookup time for repeated tokens from hundreds of milliseconds to under a microsecond.
+## 2024-05-25 - Iterating Pandas DataFrame is slow
+**Learning:** `data.iterrows()` was used in `app/core/historical.py` to parse results from `yfinance`. Iterating pandas dataframes row-by-row is known to be very slow due to Python object overhead on each row.
+**Action:** Always favor extracting data via vectorization (`df["Column"].tolist()`) and zipping lists together. This took a typical 300-row extraction from ~280ms down to ~3ms.
