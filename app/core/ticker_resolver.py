@@ -309,6 +309,10 @@ class TickerResolver:
 
     async def resolve(self, user_input: str) -> Dict[str, Any]:
         normalized = self.normalize_input(user_input)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
         
         if normalized in self._l1_cache:
             self._l1_cache.move_to_end(normalized)
@@ -322,6 +326,7 @@ class TickerResolver:
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
+            loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
             self._update_caches(normalized, user_input, result)
             self.cache.store(user_input, result)
             self._update_memory_cache(normalized, result)
@@ -331,6 +336,7 @@ class TickerResolver:
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
+            loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
             self._update_caches(normalized, user_input, result)
             self.cache.store(user_input, result)
             self._update_memory_cache(normalized, result)
@@ -338,8 +344,7 @@ class TickerResolver:
             
         # 3. Vector cache search
         try:
-            loop = asyncio.get_running_loop()
-            cached = await loop.run_in_executor(None, self.cache.search, normalized)
+            cached = await loop.run_in_executor(None, self.cache.search, normalized) if loop else self.cache.search(normalized)
             if cached:
                 self._l1_cache[normalized] = cached
                 self._l1_cache.move_to_end(normalized)
@@ -353,6 +358,7 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
+            loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
             self._update_caches(normalized, user_input, result)
             self.cache.store(user_input, result)
             self._update_memory_cache(normalized, result)
@@ -361,6 +367,7 @@ class TickerResolver:
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
+            loop.run_in_executor(None, self.cache.store, user_input, search_result) if loop else self.cache.store(user_input, search_result)
             self._update_caches(normalized, user_input, search_result)
             self.cache.store(user_input, search_result)
             self._update_memory_cache(normalized, search_result)
@@ -370,6 +377,7 @@ class TickerResolver:
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
+                loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
                 self._update_caches(normalized, user_input, result)
                 self.cache.store(user_input, result)
                 self._update_memory_cache(normalized, result)
