@@ -17,6 +17,12 @@ except ImportError:
     CHROMADB_AVAILABLE = False
 
 class TickerCache:
+    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
+        self.persist_dir = persist_dir
+        self.collection = None
+        self._l1_cache = OrderedDict()
+        self._l1_lock = threading.Lock()
+        self.max_l1_size = max_l1_size
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
@@ -53,6 +59,12 @@ class TickerCache:
         Return the best matching resolution dict if similarity >= threshold.
         """
         clean_query = query.lower().strip()
+
+        with self._l1_lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                return self._l1_cache[clean_query]
+
         with self.l1_lock:
             if clean_query in self.l1_cache:
                 resolution = self.l1_cache.pop(clean_query)
@@ -133,6 +145,11 @@ class TickerCache:
         try:
             clean_query = query.lower().strip()
 
+            with self._l1_lock:
+                self._l1_cache[clean_query] = resolution
+                self._l1_cache.move_to_end(clean_query)
+                if len(self._l1_cache) > self.max_l1_size:
+                    self._l1_cache.popitem(last=False)
             # L1 Cache handling
             with self.l1_lock:
                 if clean_query in self.l1_cache:
@@ -170,6 +187,10 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        with self._l1_lock:
+            keys_to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self._l1_cache[k]
         # Invalidate L1 cache
         with self.l1_lock:
             keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
