@@ -1,3 +1,6 @@
+## 2024-05-24 - Thread-safe LRU Cache for Synchronous ChromaDB Bottleneck
+**Learning:** ChromaDB operations (`query`, `upsert`) are synchronous I/O. Calling them inside async contexts without offloading blocks the event loop. Even with `loop.run_in_executor()`, repeated resolutions hit ChromaDB. Adding an L1 in-memory cache drastically reduces disk/db operations, but standard `OrderedDict` is not thread-safe when mutated concurrently from executor threads.
+**Action:** When creating in-memory caches to sit in front of blocking IO handled by `run_in_executor`, always protect the shared L1 structure (`OrderedDict`) with `threading.Lock()`. Furthermore, all synchronous DB writes within `async` functions must be explicitly offloaded via `asyncio.to_thread` or `run_in_executor`.
 ## 2024-05-18 - Avoid Blocking the Async Event Loop with I/O Cache
 **Learning:** Calling ChromaDB's `upsert` in `TickerCache.store` or `TickerCache.search` directly inside an async event loop causes massive blocking bottlenecks. Since `yfinance` caching uses these methods, we need to offload them and add L1 cache. However, `OrderedDict` is not thread-safe.
 **Action:** When creating in-memory L1 caches or offloading blocking file operations, ensure thread-safe implementation like using a `threading.Lock()` alongside `asyncio.to_thread` for the heavier vector DB stores.

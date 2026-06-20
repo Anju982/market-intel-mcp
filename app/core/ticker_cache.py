@@ -34,6 +34,9 @@ class TickerCache:
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
         
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.max_l1_size = 1000
         # L1 Memory Cache (LRU)
         self._l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self._lock = threading.Lock()
@@ -73,6 +76,13 @@ class TickerCache:
         Return the best matching resolution dict if similarity >= threshold.
         """
         clean_query = query.lower().strip()
+
+        # L1 Cache check
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                self.l1_cache.move_to_end(clean_query)
+                logger.info(f"L1 Cache hit for '{clean_query}'")
+                return self.l1_cache[clean_query]
 
         with self.l1_lock:
             if clean_query in self.l1_cache:
@@ -200,6 +210,7 @@ class TickerCache:
             return
 
         try:
+        try:
         with self._lock:
             self._l1_cache[clean_query] = resolution
             if len(self._l1_cache) > self.max_l1_size:
@@ -271,6 +282,12 @@ class TickerCache:
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
         with self.l1_lock:
+            to_remove = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for q in to_remove:
+                del self.l1_cache[q]
+
+        if not self.collection:
+            return len(to_remove) if 'to_remove' in locals() else 0
             # L1 cache maps query -> resolution. We need to find items with resolution["key"] == key
             keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
             for q in keys_to_delete:
