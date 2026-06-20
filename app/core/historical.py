@@ -84,40 +84,30 @@ def get_historical_prices(
             logger.warning(f"[historical] No data for ticker={ticker}")
             return []
 
-        # Vectorized dataframe processing for performance optimization (replacing iterrows)
-        # Flatten MultiIndex columns if present (yfinance returns MultiIndex occasionally)
-        df_clean = data.copy()
-        if isinstance(df_clean.columns, pd.MultiIndex):
-            df_clean.columns = df_clean.columns.get_level_values(0)
+        if isinstance(data.columns, pd.MultiIndex):
+            data.columns = data.columns.get_level_values(0)
 
-        # Reset index to make the date accessible as a column
-        # yfinance typically uses 'Date' as the index name
-        df_clean = df_clean.reset_index(names='date')
-        if 'date' not in df_clean.columns:
-             # Fallback if names='date' didn't work as expected
-             date_col = df_clean.columns[0]
-             df_clean = df_clean.rename(columns={date_col: 'date'})
+        # Handle duplicate columns if any exist
+        data = data.loc[:, ~data.columns.duplicated()]
 
-        # Convert date to formatted string and rename columns
-        df_clean['date'] = df_clean['date'].dt.strftime("%Y-%m-%dT%H:%M:%S")
-        df_clean = df_clean.rename(columns={
-            'Open': 'open',
-            'High': 'high',
-            'Low': 'low',
-            'Close': 'price',
-            'Volume': 'volume'
-        })
+        dates = data.index.strftime("%Y-%m-%dT%H:%M:%S").tolist()
+        opens = data["Open"].astype(float).tolist()
+        highs = data["High"].astype(float).tolist()
+        lows = data["Low"].astype(float).tolist()
+        closes = data["Close"].astype(float).tolist()
+        volumes = data["Volume"].astype(float).tolist()
 
-        # Convert numeric columns to float explicitly
-        for col in ['open', 'high', 'low', 'price', 'volume']:
-            if col in df_clean.columns:
-                df_clean[col] = df_clean[col].astype(float)
-
-        # Select required columns and convert to list of dicts
-        cols = ['date', 'open', 'high', 'low', 'price', 'volume']
-        # Only keep columns that actually exist to avoid KeyError
-        cols = [c for c in cols if c in df_clean.columns]
-        result = df_clean[cols].to_dict('records')
+        result = [
+            {
+                "date": d,
+                "open": o,
+                "high": h,
+                "low": l,
+                "price": c,
+                "volume": v
+            }
+            for d, o, h, l, c, v in zip(dates, opens, highs, lows, closes, volumes)
+        ]
 
         logger.info(f"[historical] Retrieved {len(result)} points for {ticker}")
         return result
