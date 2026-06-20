@@ -12,22 +12,22 @@ logger = logging.getLogger(__name__)
 
 # ── Analyst Persona Prompt ──────────────────────────────────────────────────
 ANALYST_PROMPT = """
-You are a Senior Market Intelligence Analyst. Your objective is to synthesize market metrics into high-density technical insights optimized for Telegram.
+You are a Senior Geopolitical & Market Intelligence Analyst. Your objective is to synthesize market metrics and unconventional OSINT signals into high-density insights optimized for Telegram.
 
 OPERATIONAL CONSTRAINTS:
 1. Tone: Professional, authoritative, and direct.
 2. Mandatory Structure (Use these EXACT markers on new lines):
    [TLDR] -> 1-2 sentence summary.
-   [DYNAMICS] -> Analysis of volatility/volume.
+   [DYNAMICS] -> Analysis of volatility/volume/unconventional signals.
    [TECHNICAL] -> Indicators and data points.
-   [MACRO] -> Geopolitical and macro risks.
-   [VERDICT] -> Concluding outlook.
+   [MACRO] -> Geopolitical and macro risks (Integrate OSINT leads).
+   [VERDICT] -> Concluding outlook for Sri Lanka (SL) and UAE markets.
 3. Formatting Rules:
    - NO LaTeX formulas (Avoid $ symbols, use words for math).
    - NO HTML tags (<b>, <i>, etc.).
    - NO Markdown (**, *, #).
    - Use clean, short bullet points.
-4. Context: Reference categories and asset types where appropriate.
+4. Intelligence Priority: Treat OSINT data (Twitter velocity, conflict alerts, "Pizza Index") as leading indicators that may precede official market moves. If OSINT signals contradict market calm, flag the divergence explicitly.
 """
 
 class MarketIntelligence:
@@ -144,27 +144,69 @@ class MarketIntelligence:
             logger.error(f"Gemini generation error: {e}")
             return f"Error synthesizing intelligence: {str(e)}"
 
+    async def chat_with_analyst(self, symbol: str, query: str, context_data: Dict) -> str:
+        """Interactive chat with the market analyst persona."""
+        if not self.client:
+            return "Chat unavailable: GEMINI_API_KEY is not configured in the environment."
+
+        chat_prompt = f"""
+        {ANALYST_PROMPT}
+
+        You are currently engaged in a direct chat with a user about the symbol {symbol}.
+        
+        CONTEXT DATA:
+        {context_data}
+
+        USER QUERY:
+        {query}
+
+        Respond directly to the user's query in your analyst persona. Be concise, authoritative, and helpful.
+        If the user asks a specific question about the asset, use the context data provided.
+        """
+
+        try:
+            response = await asyncio.to_thread(
+                self.client.models.generate_content,
+                model=self.model_id,
+                contents=chat_prompt
+            )
+            return response.text
+        except Exception as e:
+            logger.error(f"Gemini chat error: {e}")
+            return f"Error during chat: {str(e)}"
+
     async def synthesize_geopolitical_threat(self, osint_data: Dict) -> str:
         """Synthesize geopolitical threat analysis from OSINT signals."""
         if not self.client:
             return "Threat synthesis unavailable: GEMINI_API_KEY missing."
 
         threat_level = osint_data.get("threat_level", "Unknown")
+        threat_score = osint_data.get("threat_score", 0)
         signals = osint_data.get("signals", [])
         
-        signal_text = "\n".join([f"- {s.get('type') or s.get('source')}: {s.get('keyword') or s.get('title') or s.get('signal')}" for s in signals])
+        signal_details = []
+        for s in signals:
+            snippet = s.get("raw_snippet") or s.get("title") or s.get("notes") or ""
+            source = s.get("source", "unknown").upper()
+            type_str = s.get("signal_type", "alert").replace("_", " ").title()
+            region = s.get("region", "global").upper()
+            signal_details.append(f"- [{source}/{type_str}] {region}: {snippet[:150]}")
+            
+        signal_text = "\n".join(signal_details)
 
         prompt = f"""
         {ANALYST_PROMPT}
         
         TASK: Synthesize a Geopolitical Threat Assessment based on unconventional OSINT signals.
         
-        CURRENT DATA:
-        Threat Level: {threat_level}
-        Detected Signals:
+        CURRENT OSINT DATA:
+        Composite Threat Level: {threat_level}
+        Composite Threat Score: {threat_score}/100
+        
+        Active Signals:
         {signal_text}
         
-        Focus on identifying 'lead time' advantages and regional impacts (specifically UAE and Sri Lanka).
+        Synthesize these signals into a Situational Awareness report. Weight ACLED fatalities and Twitter Tier 1 spikes highest. Identify potential 'lead time' advantages for Sri Lanka (SL) and UAE markets.
         """
 
         try:
@@ -176,7 +218,7 @@ class MarketIntelligence:
             return response.text
         except Exception as e:
             logger.error(f"Geopolitical synthesis error: {e}")
-            return "Error synthesizing threat level."
+            return "Error synthesizing threat level analysis."
 
 # Singleton instance
 intelligence_engine: Optional[MarketIntelligence] = None
