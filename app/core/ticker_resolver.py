@@ -378,6 +378,7 @@ class TickerResolver:
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
+            loop.run_in_executor(None, self.cache.store, user_input, result)
             self._store_result(user_input, result)
             store_result(result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
@@ -396,6 +397,7 @@ class TickerResolver:
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
+            loop.run_in_executor(None, self.cache.store, user_input, result)
             self._store_result(user_input, result)
             store_result(result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
@@ -438,6 +440,7 @@ class TickerResolver:
         # 4. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
+            loop.run_in_executor(None, self.cache.store, user_input, result)
             self._store_result(user_input, result)
             store_result(result)
             await loop.run_in_executor(None, self.cache.store, user_input, result)
@@ -455,6 +458,7 @@ class TickerResolver:
         # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
+            loop.run_in_executor(None, self.cache.store, user_input, search_result)
             self._store_result(user_input, search_result)
             store_result(search_result)
             await loop.run_in_executor(None, self.cache.store, user_input, search_result)
@@ -473,6 +477,7 @@ class TickerResolver:
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
+                loop.run_in_executor(None, self.cache.store, user_input, result)
                 self._store_result(user_input, result)
                 store_result(result)
                 await loop.run_in_executor(None, self.cache.store, user_input, result)

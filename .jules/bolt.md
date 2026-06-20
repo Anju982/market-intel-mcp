@@ -1,3 +1,6 @@
+## 2024-06-11 - Offloading ChromaDB and using L1 cache in TickerCache
+**Learning:** ChromaDB operations (like `search` and `store`) in this codebase are synchronous and I/O bound. Calling them directly inside the async event loop causes significant blocking bottlenecks. Also, offloading blocking operations to `asyncio.get_running_loop().run_in_executor` requires that shared in-memory structures (like `OrderedDict` for LRU cache) be protected with `threading.Lock()` because they are not thread-safe. Furthermore, concurrent access to ChromaDB can cause SQLite 'database is locked' errors, so a dedicated DB lock is needed.
+**Action:** When implementing caches over ChromaDB or offloading blocking tasks, always use an L1 in-memory LRU cache (e.g. `OrderedDict`) for speed, protect it with a lock, and protect the ChromaDB operations with a separate lock. Ensure L2 search hits are promoted back to L1, and always use `run_in_executor` to keep the async event loop free.
 ## 2024-06-10 - ChromaDB sync bottleneck
 
 **Learning:** ChromaDB operations in this codebase are synchronous and I/O bound. Calling them directly (or even inside `run_in_executor`) for cache lookups causes significant blocking bottlenecks in an async event loop environment, slowing down the system dramatically under load.

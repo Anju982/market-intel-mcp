@@ -5,6 +5,8 @@ import threading
 from collections import OrderedDict
 from datetime import datetime
 from typing import Dict, Any, Optional
+import threading
+from collections import OrderedDict
 from collections import OrderedDict
 import threading
 import asyncio
@@ -20,6 +22,7 @@ except ImportError:
     CHROMADB_AVAILABLE = False
 
 class TickerCache:
+    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_max_size: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
@@ -41,6 +44,13 @@ class TickerCache:
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
         
+        # L1 Cache (In-Memory LRU)
+        self.l1_cache = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.max_l1_size = max_l1_size
+
+        # L2 Cache (ChromaDB)
+        self.db_lock = threading.Lock()
         self._l1_cache = OrderedDict()
         self._l1_lock = threading.Lock()
         self._l1_max_size = 1000
@@ -101,6 +111,7 @@ class TickerCache:
         """
         clean_query = query.lower().strip()
 
+        # 1. Check L1 Cache
         with self.l1_lock:
             if clean_query in self.l1_cache:
                 # Move to end to mark as recently used
@@ -159,11 +170,12 @@ class TickerCache:
             return None
             
         try:
-            results = self.collection.query(
-                query_texts=[query],
-                n_results=1,
-                include=["metadatas", "distances"]
-            )
+            with self.db_lock:
+                results = self.collection.query(
+                    query_texts=[clean_query],
+                    n_results=1,
+                    include=["metadatas", "distances"]
+                )
             
             if not results["ids"] or not results["ids"][0]:
                 return None
@@ -182,6 +194,9 @@ class TickerCache:
                     "confidence": metadata.get("confidence"),
                     "matched_via": "vector_cache"
                 }
+                logger.info(f"L2 Cache hit for '{clean_query}' (similarity: {similarity:.4f})")
+
+                # Promote to L1
                 logger.info(f"L2 Cache hit for '{query}' (similarity: {similarity:.4f})")
 
                 # Update L1 cache
@@ -237,6 +252,18 @@ class TickerCache:
             return
 
         clean_query = query.lower().strip()
+
+        # 1. Update L1
+        with self.l1_lock:
+            self.l1_cache[clean_query] = resolution
+            if len(self.l1_cache) > self.max_l1_size:
+                self.l1_cache.popitem(last=False)
+
+        # 2. Update L2
+        if not self.collection:
+            return
+
+        try:
         with self._l1_lock:
             self._l1_cache[clean_query] = resolution
             self._l1_cache.move_to_end(clean_query)
@@ -330,6 +357,7 @@ class TickerCache:
                 "stored_at": datetime.now().isoformat()
             }
             
+            with self.db_lock:
             with self._chroma_write_lock:
                 self.collection.upsert(
                     ids=[doc_id],
@@ -344,6 +372,27 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        invalidated_count = 0
+
+        # 1. Invalidate L1
+        with self.l1_lock:
+            keys_to_remove = [k for k, v in self.l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self.l1_cache[k]
+                invalidated_count += 1
+
+        # 2. Invalidate L2
+        if not self.collection:
+            return invalidated_count
+            
+        try:
+            with self.db_lock:
+                results = self.collection.get(where={"key": key})
+                if results["ids"]:
+                    self.collection.delete(ids=results["ids"])
+                    logger.info(f"Invalidated {len(results['ids'])} L2 entries for key '{key}'")
+                    invalidated_count += len(results["ids"])
+            return invalidated_count
         with self._l1_lock:
             to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
             for k in to_remove:
