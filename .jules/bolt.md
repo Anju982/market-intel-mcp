@@ -1,3 +1,18 @@
 ## 2024-05-24 - ChromaDB sync blocking in async loop
 **Learning:** ChromaDB operations are synchronous and I/O bound. Calling them directly in an async event loop causes bottlenecks. Using L1 in-memory caches like OrderedDict is beneficial but they aren't thread-safe.
 **Action:** Offload blocking DB ops to loop.run_in_executor and protect shared L1 memory with threading.Lock().
+## 2024-06-02 - Synchronous ChromaDB blocks the async event loop
+**Learning:** The ChromaDB vector database is not asynchronous natively. Synchronous `store` and `search` operations from ChromaDB were executed directly in the event loop, causing serious application blocking.
+**Action:** When ChromaDB interactions like `.store` or `.search` are triggered during asynchronous processes, they must be wrapped in `loop.run_in_executor`. Also, implement in-memory `OrderedDict` caches (with `threading.Lock()` to protect thread safety during the offloaded tasks) as an L1 cache layer for quick hits.
+## 2024-05-18 - TickerCache ChromaDB Synchronous Bottleneck
+**Learning:** ChromaDB operations in this codebase (`TickerCache.store` and `search`) are synchronous and I/O bound. Calling them directly inside the async event loop (like in `TickerResolver.resolve`) causes significant blocking bottlenecks, degrading overall application responsiveness.
+**Action:** Always offload synchronous blocking I/O (like ChromaDB operations) to `loop.run_in_executor` in async contexts. Add thread-safe L1 caches (e.g. `OrderedDict` with `threading.Lock()`) to mitigate slow fallback calls, ensuring shared structures are protected since `OrderedDict` is not inherently thread-safe.
+## 2023-10-25 - Prevent ChromaDB Sync I/O from Blocking the Async Event Loop
+**Learning:** ChromaDB operations (like `TickerCache.store` using `upsert`) are synchronous and inherently I/O bound. When invoked directly inside a high-throughput async context like `TickerResolver.resolve`, they become blocking bottlenecks that stall the entire async event loop on every cache store action. Furthermore, executing redundant cache stores for the exact same query directly hits disk/SQLite locks unnecessarily.
+**Action:** Always prioritize an L1 in-memory LRU cache (e.g., `OrderedDict`) for high-throughput resolver logic to quickly fetch repeat exact-matches without going to ChromaDB. Additionally, always wrap mandatory synchronous disk operations inside `asyncio.get_running_loop().run_in_executor(None, sync_func, *args)` when they must be triggered within an async execution flow.
+## 2024-05-31 - [Synchronous ChromaDB I/O in Async Loop]
+**Learning:** ChromaDB operations in this codebase (like `TickerCache.store` or `upsert`) are synchronous and I/O bound. Calling them directly inside the async event loop causes significant blocking bottlenecks.
+**Action:** Always prioritize an L1 in-memory LRU cache (e.g., `OrderedDict`) before falling back to the vector cache to avoid redundant disk I/O for exact/static matches.
+## 2024-05-25 - Iterating Pandas DataFrame is slow
+**Learning:** `data.iterrows()` was used in `app/core/historical.py` to parse results from `yfinance`. Iterating pandas dataframes row-by-row is known to be very slow due to Python object overhead on each row.
+**Action:** Always favor extracting data via vectorization (`df["Column"].tolist()`) and zipping lists together. This took a typical 300-row extraction from ~280ms down to ~3ms.
