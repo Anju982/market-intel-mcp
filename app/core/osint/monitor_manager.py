@@ -22,8 +22,9 @@ class MonitorManager:
         self.cache_ttl_minutes = 20
         
         # Load static config
-        self.locations = self._load_json("app/core/osint/locations.json", {"government_hubs": []})
-        self.keywords = self._load_json("app/core/osint/keywords.json", {"high_alert": []})
+        base_dir = os.path.dirname(__file__)
+        self.locations = self._load_json(os.path.join(base_dir, "locations.json"), {"government_hubs": []})
+        self.keywords = self._load_json(os.path.join(base_dir, "keywords.json"), {"high_alert": []})
 
     def _load_json(self, path: str, default: dict) -> dict:
         if os.path.exists(path):
@@ -51,53 +52,62 @@ class MonitorManager:
         """
         logger.info("MonitorManager: Starting full OSINT refresh...")
         
-        # 1. Fetch Twitter Keyword Velocity
-        keyword_tasks = [self.twitter.get_keyword_velocity(kw) for kw in self.keywords.get("high_alert", [])]
-        velocities = await asyncio.gather(*keyword_tasks)
-        keyword_signals = []
-        for kw, vel in zip(self.keywords.get("high_alert", []), velocities):
-            if vel > 0.3: # Threshold for inclusion
-                keyword_signals.append({"type": "Keyword Spike", "keyword": kw, "score": vel})
-
-        # 2. Fetch Pizza Index Anomalies
-        pizza_signals = await self.twitter.monitor_government_hubs(self.locations.get("government_hubs", []))
+        # 1. Fetch Twitter signals (Tiers + Pizza Index)
+        twitter_signals_task = self.twitter.scan_all_tiers()
+        pizza_signals_task = self.twitter.get_pizza_index_signals()
         
-        # 3. Fetch Global Alerts (GDELT)
-        gdelt_alerts = await self.global_mon.fetch_gdelt_alerts()
+        # 2. Fetch Conflict signals (GDELT + ACLED)
+        gdelt_signals_task = self.global_mon.fetch_gdelt_signals()
+        acled_me_task = self.global_mon.fetch_acled_signals("Middle East")
+        acled_sa_task = self.global_mon.fetch_acled_signals("South Asia")
         
-        # 4. Calculate Threat Level
-        total_score = self._calculate_threat_score(keyword_signals, pizza_signals, gdelt_alerts)
-        threat_level = self._map_score_to_level(total_score)
+        all_new_signals_lists = await asyncio.gather(
+            twitter_signals_task, 
+            pizza_signals_task, 
+            gdelt_signals_task, 
+            acled_me_task, 
+            acled_sa_task
+        )
         
-        # 5. Compile Signals
-        all_signals = keyword_signals + pizza_signals + gdelt_alerts[:5]
+        new_signals = []
+        for sig_list in all_new_signals_lists:
+            new_signals.extend(sig_list)
+            
+        # 3. Calculate Threat Score & Level
+        threat_score = self._calculate_composite_threat_score(new_signals)
+        threat_level = self._map_score_to_level(threat_score)
         
-        # 6. Update Store
-        self.news_store.update_osint_buffer(all_signals, threat_level)
+        # 4. Update Store
+        self.news_store.update_osint_buffer(new_signals, threat_level, threat_score)
         
         return self.news_store.get_osint_data()
 
-    def _calculate_threat_score(self, keywords, pizza, gdelt) -> float:
+    def _calculate_composite_threat_score(self, signals: List[dict]) -> int:
         """
-        Implements the scoring algorithm with time-decay (simplified for now).
+        Aggregate OSINT signals into a single composite threat score (0–100).
+        Weighting: acled > twitter tier1 > gdelt > pizza_index > twitter tier2
         """
-        score = 0
-        # Keyword velocity (Base Points: 40)
-        for kw in keywords:
-            score += kw["score"] * 40
-            
-        # Pizza Index (Base Points: 20 per anomaly)
-        for p in pizza:
-            if "Unusual" in p["signal"]:
-                score += 20
-        
-        # GDELT (Base Points: 10 per recent alert)
-        score += len(gdelt) * 10
-        
-        return score
+        if not signals:
+            return 0
 
-    def _map_score_to_level(self, score: float) -> str:
-        if score <= 30: return "Green"
-        if score <= 60: return "Yellow"
-        if score <= 90: return "Red"
+        source_weights = {"twitter": 1.0, "acled": 1.2, "gdelt": 0.8, "maps": 0.7, "marine": 0.6}
+        weighted_scores = []
+        
+        for s in signals:
+            w = source_weights.get(s["source"], 1.0)
+            weighted_scores.append(s.get("threat_points", 0) * w)
+
+        # Take average of top 5 signals to determine composite threat
+        sorted_scores = sorted(weighted_scores, reverse=True)
+        top_scores = sorted_scores[:5]
+        if not top_scores:
+            return 0
+            
+        composite = min(100, int(sum(top_scores) / len(top_scores)))
+        return composite
+
+    def _map_score_to_level(self, score: int) -> str:
+        if score <= 39: return "Green"
+        if score <= 64: return "Yellow"
+        if score <= 84: return "Red"
         return "Black"
