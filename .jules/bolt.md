@@ -1,3 +1,6 @@
+## 2024-05-24 - ChromaDB sync blocking in async loop
+**Learning:** ChromaDB operations are synchronous and I/O bound. Calling them directly in an async event loop causes bottlenecks. Using L1 in-memory caches like OrderedDict is beneficial but they aren't thread-safe.
+**Action:** Offload blocking DB ops to loop.run_in_executor and protect shared L1 memory with threading.Lock().
 ## 2024-06-02 - Synchronous ChromaDB blocks the async event loop
 **Learning:** The ChromaDB vector database is not asynchronous natively. Synchronous `store` and `search` operations from ChromaDB were executed directly in the event loop, causing serious application blocking.
 **Action:** When ChromaDB interactions like `.store` or `.search` are triggered during asynchronous processes, they must be wrapped in `loop.run_in_executor`. Also, implement in-memory `OrderedDict` caches (with `threading.Lock()` to protect thread safety during the offloaded tasks) as an L1 cache layer for quick hits.

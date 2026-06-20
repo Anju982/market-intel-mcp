@@ -32,6 +32,10 @@ class TickerCache:
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
         
+        # L1 Memory Cache (LRU)
+        self._l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self._lock = threading.Lock()
+        self.max_l1_size = max_l1_size
         # L1 Memory Cache
         self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self.l1_lock = threading.Lock()
@@ -66,6 +70,13 @@ class TickerCache:
         Return the best matching resolution dict if similarity >= threshold.
         """
         clean_query = query.lower().strip()
+
+        # Check L1 Cache first
+        with self._lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                logger.info(f"L1 Cache hit for '{clean_query}'")
+                return self._l1_cache[clean_query]
 
         # 1. Check L1 Cache
         with self.l1_lock:
@@ -125,6 +136,13 @@ class TickerCache:
                     "confidence": metadata.get("confidence"),
                     "matched_via": "vector_cache"
                 }
+                logger.info(f"L2 Cache hit for '{query}' (similarity: {similarity:.4f})")
+
+                # Update L1 cache
+                with self._lock:
+                    self._l1_cache[clean_query] = resolution
+                    if len(self._l1_cache) > self.max_l1_size:
+                        self._l1_cache.popitem(last=False)
                 logger.info(f"Cache hit for '{query}' (similarity: {similarity:.4f})")
 
                 # Backfill L1 Cache
@@ -156,6 +174,16 @@ class TickerCache:
 
         clean_query = query.lower().strip()
 
+        # Update L1 Cache
+        with self._lock:
+            self._l1_cache[clean_query] = resolution
+            if len(self._l1_cache) > self.max_l1_size:
+                self._l1_cache.popitem(last=False)
+
+        if not self.collection:
+            return
+
+        try:
         # 1. Store in L1 Cache
         with self.l1_lock:
             self.l1_cache[clean_query] = resolution
@@ -217,6 +245,14 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        # Invalidate L1 Cache
+        with self._lock:
+            keys_to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self._l1_cache[k]
+
+        if not self.collection:
+            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
         count = 0
         # 1. Invalidate in L1 Cache
         with self.l1_lock:
@@ -249,6 +285,11 @@ class TickerCache:
             if results["ids"]:
                 self.collection.delete(ids=results["ids"])
                 logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+                return len(results["ids"])
+            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
+        except Exception as e:
+            logger.error(f"Cache invalidation error: {e}")
+            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
                 count += len(results["ids"])
             return count
         except Exception as e:
