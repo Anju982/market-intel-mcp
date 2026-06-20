@@ -15,6 +15,8 @@ from collections import OrderedDict
 from datetime import datetime
 from collections import OrderedDict
 from typing import Dict, Any, Optional
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from collections import OrderedDict
 from collections import OrderedDict
@@ -32,6 +34,7 @@ except ImportError:
     CHROMADB_AVAILABLE = False
 
 class TickerCache:
+    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000, max_workers: int = 4):
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000):
     def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
@@ -61,6 +64,11 @@ class TickerCache:
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
         
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.max_l1_size = max_l1_size
+        self.l1_lock = threading.Lock()
+        self.db_lock = threading.Lock()
+        self.executor = ThreadPoolExecutor(max_workers=2)
         # Thread pool to offload ChromaDB upserts
         self.executor = ThreadPoolExecutor(max_workers=max_workers)
 
@@ -131,6 +139,18 @@ class TickerCache:
             logger.error(f"Failed to initialize ChromaDB: {e}")
             self.collection = None
 
+    def __del__(self):
+        if hasattr(self, 'executor'):
+            self.executor.shutdown(wait=False)
+
+    def _update_l1(self, query: str, resolution: Dict[str, Any]) -> None:
+        clean_query = query.lower().strip()
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                self.l1_cache.move_to_end(clean_query)
+            self.l1_cache[clean_query] = resolution
+            if len(self.l1_cache) > self.max_l1_size:
+                self.l1_cache.popitem(last=False)
     def get_l1(self, query: str) -> Optional[Dict[str, Any]]:
         clean_query = query.lower().strip()
         with self._l1_lock:
@@ -277,6 +297,7 @@ class TickerCache:
                     "matched_via": "vector_cache"
                 }
                 logger.info(f"L2 Cache hit for '{clean_query}' (similarity: {similarity:.4f})")
+                self._update_l1(clean_query, resolution)
 
                 # Promote to L1 Cache
                 with self.l1_lock:
@@ -349,6 +370,15 @@ class TickerCache:
             return
 
         clean_query = query.lower().strip()
+        self._update_l1(clean_query, resolution)
+
+        if not self.collection:
+            return
+
+        self.executor.submit(self._store_l2, clean_query, resolution)
+
+    def _store_l2(self, clean_query: str, resolution: Dict[str, Any]) -> None:
+        try:
 
         # 1. Store in L1 immediately (O(1) synchronous)
         # 1. Update L1 Cache immediately (synchronous)
@@ -539,6 +569,13 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        with self.l1_lock:
+            keys_to_remove = [k for k, v in self.l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self.l1_cache[k]
+
+        if not self.collection:
+            return len(keys_to_remove)
         deleted_count = 0
 
         # 1. Clear from L1 Cache
@@ -693,11 +730,18 @@ class TickerCache:
         if not self.collection:
             return len(keys_to_delete)
             
+        self.executor.submit(self._invalidate_l2, key)
+        return len(keys_to_remove)
+
+    def _invalidate_l2(self, key: str) -> None:
         try:
             with self.db_lock:
                 results = self.collection.get(where={"key": key})
                 if results["ids"]:
                     self.collection.delete(ids=results["ids"])
+                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}' in L2")
+        except Exception as e:
+            logger.error(f"Cache invalidation error: {e}")
                     logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
                     return len(results["ids"])
             return 0
@@ -725,6 +769,27 @@ class TickerCache:
         """
         Return stats about the cache.
         """
+        base_stats = {
+            "l1_cache_size": len(self.l1_cache),
+            "chromadb_available": CHROMADB_AVAILABLE
+        }
+
+        if not self.collection:
+            base_stats["error"] = "Collection not initialized"
+            return base_stats
+
+        try:
+            with self.db_lock:
+                l2_count = self.collection.count()
+            base_stats.update({
+                "l2_total_entries": l2_count,
+                "collection_name": "ticker_resolutions",
+                "persist_dir": self.persist_dir,
+            })
+            return base_stats
+        except Exception as e:
+            base_stats["error"] = f"L2 stats error: {e}"
+            return base_stats
         l1_size = 0
         with self.l1_lock:
             l1_size = len(self.l1_cache)
