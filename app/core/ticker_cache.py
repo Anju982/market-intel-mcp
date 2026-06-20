@@ -2,6 +2,8 @@ import os
 import logging
 import hashlib
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
 from datetime import datetime
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +32,7 @@ except ImportError:
     CHROMADB_AVAILABLE = False
 
 class TickerCache:
+    def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000, max_workers: int = 4):
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000):
     def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_max_size: int = 1000):
@@ -58,6 +61,16 @@ class TickerCache:
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
         
+        # Thread pool to offload ChromaDB upserts
+        self.executor = ThreadPoolExecutor(max_workers=max_workers)
+
+        # Thread-safe L1 memory cache
+        self.l1_cache = OrderedDict()
+        self.l1_capacity = l1_capacity
+        self.l1_lock = threading.Lock()
+
+        # Dedicated lock for ChromaDB operations to avoid SQLite "database is locked" errors
+        self.db_lock = threading.Lock()
         # L1 Cache configurations
         self.l1_capacity = l1_capacity
         self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
@@ -215,7 +228,21 @@ class TickerCache:
         if not self.collection:
             return None
             
+        clean_query = query.lower().strip()
+
+        # 1. Check L1 Cache
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                # Move to end to show it was recently used
+                self.l1_cache.move_to_end(clean_query)
+                logger.info(f"L1 Cache hit for '{clean_query}'")
+                return self.l1_cache[clean_query]
+
+        # 2. Check L2 Cache (ChromaDB)
         try:
+            with self.db_lock:
+                results = self.collection.query(
+                    query_texts=[query],
             with self.l2_lock:
             results = self.collection.query(
                 query_texts=[clean_query],
@@ -323,6 +350,7 @@ class TickerCache:
 
         clean_query = query.lower().strip()
 
+        # 1. Store in L1 immediately (O(1) synchronous)
         # 1. Update L1 Cache immediately (synchronous)
         with self.l1_lock:
             # Remove if exists to move to end (LRU)
@@ -334,6 +362,11 @@ class TickerCache:
             if len(self.l1_cache) > self.l1_capacity:
                 self.l1_cache.popitem(last=False)
 
+        # 2. Offload ChromaDB L2 upsert (I/O bound)
+        self.executor.submit(self._async_upsert, clean_query, resolution)
+
+    def _async_upsert(self, clean_query: str, resolution: Dict[str, Any]) -> None:
+        try:
         # 2. Offload ChromaDB write to thread pool
         if self.collection:
             self.l2_executor.submit(self._store_l2, clean_query, resolution)
@@ -486,6 +519,7 @@ class TickerCache:
                 "stored_at": datetime.now().isoformat()
             }
             
+            with self.db_lock:
             with self.l2_lock:
             with self.db_lock:
             with self._chroma_write_lock:
@@ -495,6 +529,8 @@ class TickerCache:
                     metadatas=[metadata]
                 )
             logger.info(f"Stored resolution for '{clean_query}' in L2 cache.")
+        except Exception as e:
+            logger.error(f"L2 Cache store error: {e}")
             logger.info(f"Stored resolution for '{clean_query}' in cache.")
         except Exception as e:
             logger.error(f"L2 cache store error: {e}")
@@ -572,11 +608,21 @@ class TickerCache:
         if not self.collection:
             return invalidated_count
             
+        # 1. Invalidate L1 Cache
+        with self.l1_lock:
+            keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for k in keys_to_delete:
+                del self.l1_cache[k]
+
+        # 2. Invalidate L2 Cache
         try:
             with self.db_lock:
                 results = self.collection.get(where={"key": key})
                 if results["ids"]:
                     self.collection.delete(ids=results["ids"])
+                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+                    return len(results["ids"])
+            return 0
                     logger.info(f"Invalidated {len(results['ids'])} L2 entries for key '{key}'")
                     invalidated_count += len(results["ids"])
             return invalidated_count
