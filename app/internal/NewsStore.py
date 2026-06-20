@@ -1,13 +1,27 @@
 from datetime import datetime, timezone, timedelta
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, TypedDict
 import asyncio
 import logging
+import json
+import os
 
 from app.core.news import fetch_commodity_news_async
 
 logger = logging.getLogger(__name__)
 
 MAX_ARTICLES = 50
+
+class OSINTSignal(TypedDict):
+    id: str                    # UUID
+    source: str                # "twitter" | "gdelt" | "acled" | "maps" | "marine"
+    signal_type: str           # "keyword_spike" | "conflict_event" | "pizza_index" | "port_anomaly"
+    region: str                # e.g. "middle_east", "south_asia", "global"
+    keywords: List[str]        # matched high-alert keywords
+    velocity_pct: float        # % change vs 24h baseline (e.g. 320.0 for 320%)
+    threat_points: int         # computed score contribution (0–100)
+    raw_snippet: str           # short description, no PII
+    timestamp: str             # ISO 8601 UTC
+    expires_at: str            # ISO 8601 UTC (timestamp + 24h TTL)
 
 class NewsStore:
     """
@@ -20,19 +34,95 @@ class NewsStore:
         self.articles: Dict[str, dict] = {}
         self.api_token = api_token
         self.osint_buffer: Dict[str, any] = {
-            "threat_level": "N/A",
+            "threat_level": "GREEN",
+            "threat_score": 0,
             "signals": [],
             "last_updated": None
         }
+        self.subscribers_file = "data/subscribers.json"
+        self._ensure_subscribers_file()
 
-    def update_osint_buffer(self, signals: List[dict], threat_level: str = "N/A"):
+    def _ensure_subscribers_file(self):
+        """Ensures the data directory and subscribers file exist."""
+        if not os.path.exists("data"):
+            os.makedirs("data")
+        if not os.path.exists(self.subscribers_file):
+            try:
+                with open(self.subscribers_file, 'w') as f:
+                    json.dump([], f)
+            except Exception as e:
+                logger.error(f"Failed to create subscribers file: {e}")
+
+    def add_subscriber(self, chat_id: int):
+        """Adds a new subscriber chat ID to the persistent list."""
+        subs = self.get_subscribers()
+        if chat_id not in subs:
+            subs.append(chat_id)
+            try:
+                with open(self.subscribers_file, 'w') as f:
+                    json.dump(subs, f)
+                logger.info(f"Added new subscriber: {chat_id}")
+            except Exception as e:
+                logger.error(f"Failed to save subscriber {chat_id}: {e}")
+
+    def get_subscribers(self) -> List[int]:
+        """Returns the list of subscriber chat IDs."""
+        try:
+            if os.path.exists(self.subscribers_file):
+                with open(self.subscribers_file, 'r') as f:
+                    return json.load(f)
+            return []
+        except Exception as e:
+            logger.error(f"Failed to read subscribers: {e}")
+            return []
+
+    def update_osint_buffer(self, signals: List[OSINTSignal], threat_level: str = "GREEN", threat_score: int = 0):
         """Updates the OSINT signal buffer with new telemetry."""
         self.osint_buffer = {
             "threat_level": threat_level,
+            "threat_score": threat_score,
             "signals": signals,
             "last_updated": datetime.now(timezone.utc)
         }
-        logger.info(f"OSINTBuffer updated: {len(signals)} signals, Threat: {threat_level}")
+        logger.info(f"OSINTBuffer updated: {len(signals)} signals, Threat: {threat_level} ({threat_score})")
+
+    def purge_expired_signals(self) -> int:
+        """Removes expired signals from the buffer. Returns count removed."""
+        now = datetime.now(timezone.utc)
+        initial_count = len(self.osint_buffer["signals"])
+        
+        valid_signals = []
+        for s in self.osint_buffer["signals"]:
+            try:
+                # Handle potential ISO format with Z or offsets
+                expires_str = s.get("expires_at", "")
+                if not expires_str: continue
+                
+                expires_at = datetime.fromisoformat(expires_str.replace("Z", "+00:00"))
+                if expires_at.tzinfo is None:
+                    expires_at = expires_at.replace(tzinfo=timezone.utc)
+                    
+                if expires_at > now:
+                    valid_signals.append(s)
+            except (ValueError, KeyError) as e:
+                logger.warning(f"Error parsing expiry for signal {s.get('id')}: {e}")
+                continue
+        
+        self.osint_buffer["signals"] = valid_signals
+        removed = initial_count - len(valid_signals)
+        if removed > 0:
+            logger.info(f"Purged {removed} expired OSINT signals.")
+        return removed
+
+    def get_active_signals(self) -> List[OSINTSignal]:
+        """Returns all non-expired signals from the buffer."""
+        self.purge_expired_signals()
+        return self.osint_buffer["signals"]
+
+    def get_signals_by_region(self, region: str) -> List[OSINTSignal]:
+        """Filters active signals by region."""
+        signals = self.get_active_signals()
+        return [s for s in signals if s.get("region") == region]
 
     def get_osint_data(self) -> dict:
         """Returns current OSINT telemetry."""
