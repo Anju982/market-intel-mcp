@@ -1,9 +1,13 @@
 import os
 import logging
 import hashlib
+import asyncio
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import threading
 from collections import OrderedDict
 from datetime import datetime
+from collections import OrderedDict
 from typing import Dict, Any, Optional
 import threading
 from collections import OrderedDict
@@ -27,6 +31,11 @@ class TickerCache:
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_max_size: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
+        self.l1_cache = OrderedDict()
+        self.l1_capacity = 1000
+        self.l1_lock = threading.Lock()
+        self.db_lock = threading.Lock()
+        self.executor = ThreadPoolExecutor(max_workers=5, thread_name_prefix="ticker_cache_db")
         self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self.l1_lock = threading.Lock()
         self.l1_max_size = l1_max_size
@@ -119,6 +128,11 @@ class TickerCache:
         """
         clean_query = query.lower().strip()
 
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                self.l1_cache.move_to_end(clean_query)
+                return self.l1_cache[clean_query]
+
         # 1. Check L1 Cache
         with self.l1_lock:
             if clean_query in self.l1_cache:
@@ -184,6 +198,11 @@ class TickerCache:
             return None
             
         try:
+            results = self.collection.query(
+                query_texts=[clean_query],
+                n_results=1,
+                include=["metadatas", "distances"]
+            )
             with self.chroma_lock:
                 results = self.collection.query(
                     query_texts=[query],
@@ -211,6 +230,8 @@ class TickerCache:
                     "confidence": metadata.get("confidence"),
                     "matched_via": "vector_cache"
                 }
+                logger.info(f"L2 Cache hit for '{clean_query}' (similarity: {similarity:.4f})")
+
                 logger.info(f"L2 Cache hit for '{query}' (similarity: {similarity:.4f})")
 
                 # Promote to L1
@@ -286,6 +307,7 @@ class TickerCache:
         if not self.collection:
             return
 
+        def _db_store():
         # Offload L2 (ChromaDB) to background thread
         def _upsert_l2():
             try:
@@ -301,12 +323,23 @@ class TickerCache:
                     "stored_at": datetime.now().isoformat()
                 }
 
+                with self.db_lock:
                 with self.chroma_lock:
                     self.collection.upsert(
                         ids=[doc_id],
                         documents=[clean_query],
                         metadatas=[metadata]
                     )
+                logger.info(f"Stored resolution for '{clean_query}' in DB cache.")
+            except Exception as e:
+                logger.error(f"Cache DB store error: {e}")
+
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(self.executor, _db_store)
+        except RuntimeError:
+            # Fallback if no running event loop
+            self.executor.submit(_db_store)
                 logger.info(f"Stored resolution for '{clean_query}' in L2 cache.")
             except Exception as e:
                 logger.error(f"L2 Cache store error: {e}")
@@ -431,6 +464,11 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        with self.l1_lock:
+            to_remove = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for q in to_remove:
+                del self.l1_cache[q]
+
         count = 0
 
         # 1. Remove from L1
@@ -543,6 +581,13 @@ class TickerCache:
             return len(keys_to_delete)
             
         try:
+            with self.db_lock:
+                results = self.collection.get(where={"key": key})
+                if results["ids"]:
+                    self.collection.delete(ids=results["ids"])
+                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+                    return len(results["ids"])
+            return 0
             results = self.collection.get(where={"key": key})
             if results["ids"]:
                 self.collection.delete(ids=results["ids"])
