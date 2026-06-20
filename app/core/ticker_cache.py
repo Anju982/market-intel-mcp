@@ -36,6 +36,7 @@ except ImportError:
     CHROMADB_AVAILABLE = False
 
 class TickerCache:
+    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000, max_threads: int = 4):
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_max_size: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
@@ -74,6 +75,16 @@ class TickerCache:
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
         
+        # L1 Memory Cache
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.max_l1_size = max_l1_size
+        self.l1_lock = threading.Lock()
+
+        # Synchronization for ChromaDB to avoid SQLite "database is locked" errors
+        self.chroma_lock = threading.Lock()
+
+        # Thread pool for offloading synchronous ChromaDB operations
+        self.executor = ThreadPoolExecutor(max_workers=max_threads)
         self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self.max_l1_size = max_l1_size
         self.l1_lock = threading.Lock()
@@ -174,6 +185,7 @@ class TickerCache:
 
     def search(self, query: str, threshold: float = 0.65) -> Optional[Dict[str, Any]]:
         """
+        Search L1 cache first. If missed, embed `query` and search the collection.
         Search L1 in-memory cache first. If not found, embed `query` and search
         the collection. Return the best matching resolution dict if similarity >= threshold.
         """
@@ -198,6 +210,14 @@ class TickerCache:
         Return the best matching resolution dict if similarity >= threshold.
         """
         clean_query = query.lower().strip()
+
+        # Fast path: Check L1 memory cache
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                logger.info(f"L1 Cache hit for '{clean_query}'")
+                # Move to end to mark as recently used
+                self.l1_cache.move_to_end(clean_query)
+                return self.l1_cache[clean_query]
 
         # 1. Check L1 Cache first (Fast path, entirely in-memory)
         with self.l1_lock:
@@ -322,6 +342,13 @@ class TickerCache:
                     "confidence": metadata.get("confidence"),
                     "matched_via": "vector_cache"
                 }
+                logger.info(f"L2 Cache hit for '{query}' (similarity: {similarity:.4f})")
+
+                # Promote to L1 cache
+                with self.l1_lock:
+                    self.l1_cache[clean_query] = resolution
+                    if len(self.l1_cache) > self.max_l1_size:
+                        self.l1_cache.popitem(last=False)
                 logger.info(f"L2 Cache hit for '{clean_query}' (similarity: {similarity:.4f})")
                 self._update_l1(clean_query, resolution)
 
@@ -387,8 +414,24 @@ class TickerCache:
             logger.error(f"Cache search error: {e}")
             return None
 
+    def _store_chroma(self, doc_id: str, clean_query: str, metadata: Dict[str, Any]) -> None:
+        if not self.collection:
+            return
+        try:
+            with self.chroma_lock:
+                self.collection.upsert(
+                    ids=[doc_id],
+                    documents=[clean_query],
+                    metadatas=[metadata]
+                )
+            logger.info(f"Stored resolution for '{clean_query}' in L2 cache.")
+        except Exception as e:
+            logger.error(f"Cache L2 store error: {e}")
+
     def store(self, query: str, resolution: Dict[str, Any]) -> None:
         """
+        Store a successful resolution in the cache.
+        Sets in L1 immediately, offloads L2 to background thread.
         Store a successful resolution in L1 cache immediately, and
         offload ChromaDB storage to a background thread.
         Store a successful resolution in the L1 cache and ChromaDB.
@@ -401,6 +444,7 @@ class TickerCache:
 
         clean_query = query.lower().strip()
 
+        # Fast path: Store in L1 immediately
         # Update L1
         self._update_l1(clean_query, resolution)
 
@@ -483,6 +527,10 @@ class TickerCache:
             if len(self.l1_cache) > self.max_l1_size:
                 self.l1_cache.popitem(last=False)
 
+        if not self.collection:
+            return
+
+        try:
         # 2. Update L2
         if not self.collection:
             return
@@ -586,6 +634,18 @@ class TickerCache:
                 "stored_at": datetime.now().isoformat()
             }
             
+            # Offload synchronous ChromaDB upsert
+            self.executor.submit(self._store_chroma, doc_id, clean_query, metadata)
+        except Exception as e:
+            logger.error(f"Cache store offload error: {e}")
+
+    def invalidate(self, key: str) -> int:
+        """
+        Delete all cached entries where metadata.key == `key` from both L1 and L2.
+        """
+        count = 0
+
+        # Invalidate L1
             with self.db_lock:
             with self.l2_lock:
             with self.db_lock:
@@ -672,6 +732,8 @@ class TickerCache:
                 del self.l1_cache[k]
                 count += 1
 
+        if not self.collection:
+            return count
         # 2. Remove from L2
         if self.collection:
             try:
@@ -789,6 +851,15 @@ class TickerCache:
 
     def _invalidate_l2(self, key: str) -> None:
         try:
+            with self.chroma_lock:
+                results = self.collection.get(where={"key": key})
+                if results["ids"]:
+                    self.collection.delete(ids=results["ids"])
+                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}' in L2")
+                    count += len(results["ids"])
+            return count
+        except Exception as e:
+            logger.error(f"Cache invalidation error: {e}")
             with self.db_lock:
                 results = self.collection.get(where={"key": key})
                 if results["ids"]:
@@ -826,6 +897,26 @@ class TickerCache:
         """
         Return stats about the cache.
         """
+        with self.l1_lock:
+            l1_size = len(self.l1_cache)
+            
+        stats_dict = {
+            "l1_cache_entries": l1_size,
+            "chromadb_available": CHROMADB_AVAILABLE
+        }
+
+        if not self.collection:
+            stats_dict["error"] = "Collection not initialized"
+        else:
+            try:
+                with self.chroma_lock:
+                    stats_dict["l2_total_entries"] = self.collection.count()
+                stats_dict["collection_name"] = "ticker_resolutions"
+                stats_dict["persist_dir"] = self.persist_dir
+            except Exception as e:
+                stats_dict["error"] = f"L2 stats error: {e}"
+
+        return stats_dict
         l1_size = 0
         with self.l1_lock:
             l1_size = len(self.l1_cache)
