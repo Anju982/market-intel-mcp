@@ -1,10 +1,15 @@
 import os
 import logging
 import hashlib
+import threading
+from collections import OrderedDict
 from datetime import datetime
 from typing import Dict, Any, Optional
 import threading
 from collections import OrderedDict
+from collections import OrderedDict
+import threading
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -18,8 +23,27 @@ except ImportError:
 
 class TickerCache:
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000):
+    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
+    def __init__(self, persist_dir: str = "./data/ticker_cache", l1_max_size: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.l1_max_size = l1_max_size
+    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000):
+        self.persist_dir = persist_dir
+        self.collection = None
+        self.max_l1_size = max_l1_size
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self._l1_cache = OrderedDict()
+        self._l1_lock = threading.Lock()
+        self.max_l1_size = max_l1_size
+    def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000):
+        self.persist_dir = persist_dir
+        self.collection = None
+        self.l1_cache = OrderedDict()
+        self.l1_max_size = 1000
+        self.l1_lock = threading.Lock()
         
         # L1 Cache setup
         self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
@@ -28,6 +52,31 @@ class TickerCache:
 
         # ChromaDB lock to prevent SQLite "database is locked" errors
         self.chroma_lock = threading.Lock()
+        # L1 Cache (In-Memory LRU)
+        self.l1_cache = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.max_l1_size = max_l1_size
+
+        # L2 Cache (ChromaDB)
+        self.db_lock = threading.Lock()
+        self._l1_cache = OrderedDict()
+        self._l1_lock = threading.Lock()
+        self._l1_max_size = 1000
+        self._chroma_write_lock = threading.Lock()
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.max_l1_size = 1000
+        # L1 Memory Cache (LRU)
+        self._l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self._lock = threading.Lock()
+        self.max_l1_size = max_l1_size
+        # L1 Memory Cache
+        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_lock = threading.Lock()
+        self.max_l1_size = max_l1_size
+        # L1 Memory Cache (LRU)
+        self._l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_capacity = l1_capacity
 
         if not CHROMADB_AVAILABLE:
             return
@@ -48,9 +97,24 @@ class TickerCache:
             logger.error(f"Failed to initialize ChromaDB: {e}")
             self.collection = None
 
+    def get_l1(self, query: str) -> Optional[Dict[str, Any]]:
+        clean_query = query.lower().strip()
+        with self._l1_lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                res = dict(self._l1_cache[clean_query])
+                res["matched_via"] = "vector_cache"
+                logger.info(f"L1 Cache hit for '{query}'")
+                return res
+        return None
+
     def search(self, query: str, threshold: float = 0.65) -> Optional[Dict[str, Any]]:
         """
-        Embed `query` and search the collection.
+        Check L1 in-memory cache first.
+        If missed, embed `query` and search the collection.
+        First check L1 in-memory cache. If not found, embed `query` and search the collection.
+        Search L1 memory cache first, then embed `query` and search the collection.
+        Search the L1 memory cache first, then fall back to ChromaDB vector search.
         Return the best matching resolution dict if similarity >= threshold.
         """
         clean_query = query.lower().strip()
@@ -64,6 +128,58 @@ class TickerCache:
                 return resolution
 
         # 2. Check L2 Cache (ChromaDB)
+                # Move to end to mark as recently used
+        # L1 Cache check
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                self.l1_cache.move_to_end(clean_query)
+                logger.info(f"L1 Cache hit for '{clean_query}'")
+                return self.l1_cache[clean_query]
+
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                self.l1_cache.move_to_end(clean_query)
+                logger.debug(f"L1 Cache hit for '{clean_query}'")
+                return self.l1_cache[clean_query]
+
+        # Check L1 Cache first
+        with self._lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                logger.info(f"L1 Cache hit for '{clean_query}'")
+                return self._l1_cache[clean_query]
+
+        # 1. Check L1 Cache
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                resolution = self.l1_cache[clean_query]
+                # Move to end (most recently used)
+                self.l1_cache.move_to_end(clean_query)
+                logger.debug(f"L1 Cache hit for '{clean_query}'")
+                return resolution
+
+        # 2. Check ChromaDB
+        with self._l1_lock:
+            if clean_query in self._l1_cache:
+                self._l1_cache.move_to_end(clean_query)
+                return self._l1_cache[clean_query]
+
+        with self.l1_lock:
+            if clean_query in self.l1_cache:
+                resolution = self.l1_cache.pop(clean_query)
+                self.l1_cache[clean_query] = resolution
+                logger.info(f"L1 Cache hit for '{query}'")
+                return resolution
+
+
+        # 1. Check L1 Cache
+        if clean_query in self._l1_cache:
+            # Move to end to maintain LRU
+            self._l1_cache.move_to_end(clean_query)
+            logger.debug(f"L1 Cache hit for '{clean_query}'")
+            return self._l1_cache[clean_query]
+
+        # 2. Check Vector Cache (ChromaDB)
         if not self.collection:
             return None
             
@@ -71,6 +187,9 @@ class TickerCache:
             with self.chroma_lock:
                 results = self.collection.query(
                     query_texts=[query],
+            with self.db_lock:
+                results = self.collection.query(
+                    query_texts=[clean_query],
                     n_results=1,
                     include=["metadatas", "distances"]
                 )
@@ -99,6 +218,45 @@ class TickerCache:
                     self.l1_cache[clean_query] = resolution
                     if len(self.l1_cache) > self.l1_capacity:
                         self.l1_cache.popitem(last=False)
+                logger.info(f"L2 Cache hit for '{clean_query}' (similarity: {similarity:.4f})")
+
+                # Promote to L1
+                logger.info(f"L2 Cache hit for '{query}' (similarity: {similarity:.4f})")
+
+                # Update L1 cache
+                with self._lock:
+                    self._l1_cache[clean_query] = resolution
+                    if len(self._l1_cache) > self.max_l1_size:
+                        self._l1_cache.popitem(last=False)
+                logger.info(f"Cache hit for '{query}' (similarity: {similarity:.4f})")
+
+                # Promote to L1
+                clean_query = query.lower().strip()
+                with self._l1_lock:
+                    self._l1_cache[clean_query] = resolution
+                    self._l1_cache.move_to_end(clean_query)
+                    if len(self._l1_cache) > self._l1_max_size:
+                        self._l1_cache.popitem(last=False)
+                # Backfill L1 cache
+                with self.l1_lock:
+                    self.l1_cache[clean_query] = resolution
+                    if len(self.l1_cache) > self.l1_max_size:
+                        self.l1_cache.popitem(last=False)
+                # Promote to L1 cache
+                with self.l1_lock:
+                    self.l1_cache[clean_query] = resolution
+                    self.l1_cache.move_to_end(clean_query)
+                    if len(self.l1_cache) > self.max_l1_size:
+                        self.l1_cache.popitem(last=False)
+                # Backfill L1 Cache
+                with self.l1_lock:
+                    self.l1_cache[clean_query] = resolution
+                    if len(self.l1_cache) > self.max_l1_size:
+                        self.l1_cache.popitem(last=False)
+                # Update L1 cache on vector cache hit
+                self._l1_cache[clean_query] = resolution
+                if len(self._l1_cache) > self.l1_capacity:
+                    self._l1_cache.popitem(last=False)
 
                 return resolution
                 
@@ -109,7 +267,7 @@ class TickerCache:
 
     def store(self, query: str, resolution: Dict[str, Any]) -> None:
         """
-        Store a successful resolution in the cache.
+        Store a successful resolution in the L1 cache and ChromaDB.
         """
         if not resolution.get("key") or resolution.get("confidence") == "none":
             return
@@ -154,10 +312,124 @@ class TickerCache:
                 logger.error(f"L2 Cache store error: {e}")
 
         threading.Thread(target=_upsert_l2, daemon=True).start()
+        # 1. Update L1
+        with self.l1_lock:
+            self.l1_cache[clean_query] = resolution
+            if len(self.l1_cache) > self.max_l1_size:
+                self.l1_cache.popitem(last=False)
+
+        # 2. Update L2
+        if not self.collection:
+            return
+
+        try:
+        with self._l1_lock:
+            self._l1_cache[clean_query] = resolution
+            self._l1_cache.move_to_end(clean_query)
+            if len(self._l1_cache) > self._l1_max_size:
+
+        # Update L1 cache
+        with self.l1_lock:
+            self.l1_cache[clean_query] = resolution
+            if len(self.l1_cache) > self.l1_max_size:
+                self.l1_cache.popitem(last=False)
+
+        if not self.collection:
+            return
+
+        try:
+        # Update L1 Cache
+        with self.l1_lock:
+            self.l1_cache[clean_query] = resolution
+            self.l1_cache.move_to_end(clean_query)
+            if len(self.l1_cache) > self.max_l1_size:
+                self.l1_cache.popitem(last=False)
+
+        if not self.collection:
+            return
+
+        try:
+        try:
+        with self._lock:
+            self._l1_cache[clean_query] = resolution
+            if len(self._l1_cache) > self.max_l1_size:
+                self._l1_cache.popitem(last=False)
+
+        if not self.collection:
+            return
+
+        # Offload ChromaDB I/O if event loop is running
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, self._store_chroma, clean_query, resolution)
+        except RuntimeError:
+            self._store_chroma(clean_query, resolution)
+
+    def _store_chroma(self, clean_query: str, resolution: Dict[str, Any]) -> None:
+        try:
+        try:
+        # 1. Store in L1 Cache
+        with self.l1_lock:
+            self.l1_cache[clean_query] = resolution
+            if len(self.l1_cache) > self.max_l1_size:
+                self.l1_cache.popitem(last=False)
+
+        # 2. Store in ChromaDB
+        if not self.collection:
+            return
+
+        try:
+        # Update L1 cache
+        self._l1_cache[clean_query] = resolution
+        if len(self._l1_cache) > self.l1_capacity:
+            self._l1_cache.popitem(last=False)
+
+        try:
+            clean_query = query.lower().strip()
+
+            with self._l1_lock:
+                self._l1_cache[clean_query] = resolution
+                self._l1_cache.move_to_end(clean_query)
+                if len(self._l1_cache) > self.max_l1_size:
+                    self._l1_cache.popitem(last=False)
+            # L1 Cache handling
+            with self.l1_lock:
+                if clean_query in self.l1_cache:
+                    existing = self.l1_cache[clean_query]
+                    if existing.get("key") == resolution.get("key"):
+                        return # Redundant store, skip disk I/O
+                    self.l1_cache.pop(clean_query)
+
+                self.l1_cache[clean_query] = resolution
+                if len(self.l1_cache) > self.l1_max_size:
+                    self.l1_cache.popitem(last=False)
+
+            doc_id = hashlib.sha256(clean_query.encode()).hexdigest()[:16]
+            
+            metadata = {
+                "key": str(resolution.get("key", "")),
+                "display": str(resolution.get("display", "")),
+                "yf": str(resolution.get("yf", "")),
+                "fh": str(resolution.get("fh", "")),
+                "confidence": str(resolution.get("confidence", "")),
+                "matched_via": str(resolution.get("matched_via", "")),
+                "stored_at": datetime.now().isoformat()
+            }
+            
+            with self.db_lock:
+            with self._chroma_write_lock:
+                self.collection.upsert(
+                    ids=[doc_id],
+                    documents=[clean_query],
+                    metadatas=[metadata]
+                )
+            logger.info(f"Stored resolution for '{clean_query}' in cache.")
+        except Exception as e:
+            logger.error(f"Cache store error: {e}")
 
     def invalidate(self, key: str) -> int:
         """
-        Delete all cached entries where metadata.key == `key`.
+        Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
         count = 0
 
@@ -182,6 +454,114 @@ class TickerCache:
                 logger.error(f"Cache invalidation error: {e}")
 
         return count
+        invalidated_count = 0
+
+        # 1. Invalidate L1
+        with self.l1_lock:
+            keys_to_remove = [k for k, v in self.l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self.l1_cache[k]
+                invalidated_count += 1
+
+        # 2. Invalidate L2
+        if not self.collection:
+            return invalidated_count
+            
+        try:
+            with self.db_lock:
+                results = self.collection.get(where={"key": key})
+                if results["ids"]:
+                    self.collection.delete(ids=results["ids"])
+                    logger.info(f"Invalidated {len(results['ids'])} L2 entries for key '{key}'")
+                    invalidated_count += len(results["ids"])
+            return invalidated_count
+        with self._l1_lock:
+            to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in to_remove:
+                del self._l1_cache[k]
+
+        if not self.collection:
+            return len(to_remove)
+        deleted_count = 0
+
+        # Invalidate from L1
+        with self.l1_lock:
+            keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for k in keys_to_delete:
+                del self.l1_cache[k]
+                deleted_count += 1
+
+        if not self.collection:
+            return deleted_count
+        with self.l1_lock:
+            to_remove = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for q in to_remove:
+                del self.l1_cache[q]
+
+        if not self.collection:
+            return len(to_remove) if 'to_remove' in locals() else 0
+            # L1 cache maps query -> resolution. We need to find items with resolution["key"] == key
+            keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for q in keys_to_delete:
+                del self.l1_cache[q]
+
+        if not self.collection:
+            return len(keys_to_delete) if 'keys_to_delete' in locals() else 0
+        # Invalidate L1 Cache
+        with self._lock:
+            keys_to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self._l1_cache[k]
+
+        if not self.collection:
+            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
+        count = 0
+        # 1. Invalidate in L1 Cache
+        with self.l1_lock:
+            keys_to_delete = [k for k, v in self.l1_cache.items() if v.get("key") == key]
+            for k in keys_to_delete:
+                del self.l1_cache[k]
+                count += 1
+
+        # 2. Invalidate in ChromaDB
+        if not self.collection:
+            return count
+        with self._l1_lock:
+            keys_to_remove = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+            for k in keys_to_remove:
+                del self._l1_cache[k]
+        # Invalidate L1 cache
+        with self.l1_lock:
+            keys_to_delete = [q for q, res in self.l1_cache.items() if res.get("key") == key]
+            for q in keys_to_delete:
+                del self.l1_cache[q]
+        keys_to_delete = [k for k, v in self._l1_cache.items() if v.get("key") == key]
+        for k in keys_to_delete:
+            del self._l1_cache[k]
+
+        if not self.collection:
+            return len(keys_to_delete)
+            
+        try:
+            results = self.collection.get(where={"key": key})
+            if results["ids"]:
+                self.collection.delete(ids=results["ids"])
+                logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+                deleted_count += len(results["ids"])
+            return deleted_count
+        except Exception as e:
+            logger.error(f"Cache invalidation error: {e}")
+            return deleted_count
+                return len(results["ids"])
+            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
+        except Exception as e:
+            logger.error(f"Cache invalidation error: {e}")
+            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
+                count += len(results["ids"])
+            return count
+        except Exception as e:
+            logger.error(f"Cache invalidation error: {e}")
+            return count
 
     def stats(self) -> Dict[str, Any]:
         """
@@ -213,3 +593,27 @@ class TickerCache:
             base_stats["error"] = f"Failed to get L2 stats: {e}"
 
         return base_stats
+        stats = {
+            "l1_cache_size": len(self.l1_cache),
+            "max_l1_size": self.max_l1_size,
+        if not self.collection:
+            return {"error": "Collection not initialized", "chromadb_available": CHROMADB_AVAILABLE}
+            
+        return {
+            "total_entries": self.collection.count(),
+            "l1_cache_size": len(self._l1_cache),
+            "collection_name": "ticker_resolutions",
+            "persist_dir": self.persist_dir,
+            "chromadb_available": CHROMADB_AVAILABLE
+        }
+
+        if self.collection:
+            stats.update({
+                "chroma_total_entries": self.collection.count(),
+                "collection_name": "ticker_resolutions",
+                "persist_dir": self.persist_dir
+            })
+        else:
+            stats["chroma_error"] = "Collection not initialized"
+
+        return stats
