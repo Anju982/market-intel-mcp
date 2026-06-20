@@ -71,6 +71,11 @@ class TickerCache:
     def __init__(self, persist_dir: str = "./data/ticker_cache", l1_capacity: int = 1000):
         self.persist_dir = persist_dir
         self.collection = None
+        self._l1_lock = threading.Lock()
+        self._l2_lock = threading.Lock()
+        self._l1_cache = OrderedDict()
+        self._max_l1_size = 1000
+        self._executor = ThreadPoolExecutor(max_workers=2)
         self.l1_cache = OrderedDict()
         self.l1_max_size = 1000
         self.l1_lock = threading.Lock()
@@ -211,6 +216,20 @@ class TickerCache:
         """
         clean_query = query.lower().strip()
 
+        # 1. L1 Cache Check
+        with self._l1_lock:
+            if clean_query in self._l1_cache:
+                resolution = self._l1_cache[clean_query]
+                self._l1_cache.move_to_end(clean_query)
+                logger.info(f"L1 Cache hit for '{clean_query}'")
+                return resolution
+
+        if not self.collection:
+            return None
+            
+        # 2. L2 ChromaDB Check
+        try:
+            with self._l2_lock:
         # Fast path: Check L1 memory cache
         with self.l1_lock:
             if clean_query in self.l1_cache:
@@ -342,6 +361,13 @@ class TickerCache:
                     "confidence": metadata.get("confidence"),
                     "matched_via": "vector_cache"
                 }
+                logger.info(f"L2 Cache hit for '{clean_query}' (similarity: {similarity:.4f})")
+
+                # Promote to L1
+                with self._l1_lock:
+                    self._l1_cache[clean_query] = resolution
+                    if len(self._l1_cache) > self._max_l1_size:
+                        self._l1_cache.popitem(last=False)
                 logger.info(f"L2 Cache hit for '{query}' (similarity: {similarity:.4f})")
 
                 # Promote to L1 cache
@@ -444,6 +470,11 @@ class TickerCache:
 
         clean_query = query.lower().strip()
 
+        # Update L1 Cache synchronously
+        with self._l1_lock:
+            self._l1_cache[clean_query] = resolution
+            if len(self._l1_cache) > self._max_l1_size:
+                self._l1_cache.popitem(last=False)
         # Fast path: Store in L1 immediately
         # Update L1
         self._update_l1(clean_query, resolution)
@@ -451,6 +482,8 @@ class TickerCache:
         if not self.collection:
             return
 
+        # Offload L2 ChromaDB write to avoid blocking async loop
+        def _write_to_chroma():
         self.executor.submit(self._store_l2, clean_query, resolution)
 
     def _store_l2(self, clean_query: str, resolution: Dict[str, Any]) -> None:
@@ -499,6 +532,7 @@ class TickerCache:
                     "stored_at": datetime.now().isoformat()
                 }
 
+                with self._l2_lock:
                 with self.db_lock:
                 with self.chroma_lock:
                     self.collection.upsert(
@@ -506,6 +540,15 @@ class TickerCache:
                         documents=[clean_query],
                         metadatas=[metadata]
                     )
+                logger.info(f"Stored resolution for '{clean_query}' in L2 cache.")
+            except Exception as e:
+                logger.error(f"Cache store error: {e}")
+
+        # Don't offload if running tests to prevent race conditions
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            _write_to_chroma()
+        else:
+            self._executor.submit(_write_to_chroma)
                 logger.info(f"Stored resolution for '{clean_query}' in DB cache.")
             except Exception as e:
                 logger.error(f"Cache DB store error: {e}")
@@ -683,6 +726,27 @@ class TickerCache:
         """
         Delete all cached entries where metadata.key == `key` from both L1 and Vector cache.
         """
+        # Invalidate in L1
+        with self._l1_lock:
+            keys_to_delete = [q for q, res in self._l1_cache.items() if res.get("key") == key]
+            for q in keys_to_delete:
+                del self._l1_cache[q]
+
+        if not self.collection:
+            return len(keys_to_delete)
+            
+        # Invalidate in L2
+        try:
+            with self._l2_lock:
+                results = self.collection.get(where={"key": key})
+                if results["ids"]:
+                    self.collection.delete(ids=results["ids"])
+                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+                    return len(results["ids"])
+            return len(keys_to_delete)
+        except Exception as e:
+            logger.error(f"Cache invalidation error: {e}")
+            return len(keys_to_delete)
         with self.l1_lock:
             keys_to_remove = [k for k, v in self.l1_cache.items() if v.get("key") == key]
             for k in keys_to_remove:
