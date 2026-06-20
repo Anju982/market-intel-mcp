@@ -8,6 +8,7 @@ import threading
 from collections import OrderedDict
 from typing import Dict, Optional, Any, Set
 from google import genai
+import yfinance as yf
 from collections import OrderedDict
 from app.core.ticker_cache import TickerCache
 
