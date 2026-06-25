@@ -27,7 +27,7 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df['RSI_14'] = df['RSI_14'].fillna(50) 
 
     # Bollinger Bands (20, 2)
-    df['BB_Mid'] = df['price'].rolling(window=20).mean()
+    df['BB_Mid'] = df['SMA_20']  # Reuse SMA_20 calculation
     df['BB_Std'] = df['price'].rolling(window=20).std()
     df['BB_Upper'] = df['BB_Mid'] + (df['BB_Std'] * 2)
     df['BB_Lower'] = df['BB_Mid'] - (df['BB_Std'] * 2)
