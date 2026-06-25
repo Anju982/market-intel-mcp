@@ -1,37 +1,17 @@
-# Use a slim Python image for minimal overhead
-FROM python:3.10-slim
+# syntax=docker/dockerfile:1
+# Offloads the browser/OS dependency build time
+FROM mcr.microsoft.com/playwright/python:v1.44.0-jammy
 
 # Set working directory
 WORKDIR /app
 
-# Install system dependencies for Chromium and headless rendering
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    curl \
-    libnss3 \
-    libatk-bridge2.0-0 \
-    libcups2 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxfixes3 \
-    libxrandr2 \
-    libgbm1 \
-    libxkbcommon0 \
-    libpango-1.0-0 \
-    libcairo2 \
-    libasound2 \
-    libpangocairo-1.0-0 \
-    libxshmfence1 \
-    libx11-xcb1 \
-    xvfb \
-    && rm -rf /var/lib/apt/lists/*
-
 # Copy requirements first for better caching
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
 
-# Download and install a compatible Chrome binary for Kaleido
-RUN yes | plotly_get_chrome
+# Use BuildKit cache mounts for pip and combine with Chrome fetch
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -r requirements.txt && \
+    yes | plotly_get_chrome
 
 # Copy the application code
 COPY . .

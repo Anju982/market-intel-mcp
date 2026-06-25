@@ -1,0 +1,47 @@
+--- app/core/ticker_cache.py
++++ app/core/ticker_cache.py
+@@ -913,38 +913,10 @@
+         try:
+             with self.chroma_lock:
+                 results = self.collection.get(where={"key": key})
+                 if results["ids"]:
+                     self.collection.delete(ids=results["ids"])
+                     logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}' in L2")
+-                    count += len(results["ids"])
+-            return count
+-        except Exception as e:
+-            logger.error(f"Cache invalidation error: {e}")
+-            with self.db_lock:
+-                results = self.collection.get(where={"key": key})
+-                if results["ids"]:
+-                    self.collection.delete(ids=results["ids"])
+-                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+-                    return len(results["ids"])
+-            return 0
+-                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}' in L2")
+-        except Exception as e:
+-            logger.error(f"Cache invalidation error: {e}")
+-                    logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+-                    return len(results["ids"])
+-            return 0
+-            results = self.collection.get(where={"key": key})
+-            if results["ids"]:
+-                self.collection.delete(ids=results["ids"])
+-                logger.info(f"Invalidated {len(results['ids'])} entries for key '{key}'")
+-                deleted_count += len(results["ids"])
+-            return deleted_count
+-        except Exception as e:
+-            logger.error(f"Cache invalidation error: {e}")
+-            return deleted_count
+-                return len(results["ids"])
+-            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
+-        except Exception as e:
+-            logger.error(f"Cache invalidation error: {e}")
+-            return len(keys_to_remove) if 'keys_to_remove' in locals() else 0
+-                count += len(results["ids"])
+-            return count
+         except Exception as e:
+             logger.error(f"Cache invalidation error: {e}")
+-            return count
++
++    def stats(self) -> Dict[str, Any]:
