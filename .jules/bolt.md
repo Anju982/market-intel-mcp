@@ -78,3 +78,7 @@
 ## 2025-06-23 - Reuse redundant DataFrame operations
 **Learning:** Re-calculating identical Pandas rolling operations (like `df['price'].rolling(window=20).mean()` for SMA_20 and then later for BB_Mid) causes unnecessary and slow redundant computation overhead.
 **Action:** Always assign and reuse pre-calculated columns when multiple technical indicators rely on the exact same base metric (like SMA). This prevents doubling the execution time of expensive dataframe rolling aggregations.
+
+## 2024-05-18 - Pandas .where() vs .clip() Performance Edge Case
+**Learning:** Replacing `.where()` with `.clip()` for vectorized thresholding in Pandas is significantly faster because `.clip()` is implemented efficiently in C/Cython. However, they handle missing data differently: `.where()` will replace `NaN` values with the alternate value (if `NaN > 0` is false, it gets replaced), whereas `.clip()` passes `NaN` through as `NaN`.
+**Action:** When optimizing operations on differenced series (e.g. `df['price'].diff()`) which inherently introduce initial `NaN`s, explicit `.fillna(0)` is strictly required before calling `.clip()` to ensure perfect functional parity with original `.where()` implementations.

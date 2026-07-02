@@ -10,27 +10,33 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or 'price' not in df.columns:
         return df
 
+    price = df['price']
+    rolling_20 = price.rolling(window=20)
+
     # SMA
-    df['SMA_20'] = df['price'].rolling(window=20).mean()
-    df['SMA_50'] = df['price'].rolling(window=50).mean()
+    sma_20 = rolling_20.mean()
+    df['SMA_20'] = sma_20
+    df['SMA_50'] = price.rolling(window=50).mean()
 
     # EMA
-    df['EMA_20'] = df['price'].ewm(span=20, adjust=False).mean()
+    df['EMA_20'] = price.ewm(span=20, adjust=False).mean()
 
     # RSI (14)
-    delta = df['price'].diff()
-    gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+    # Using .clip() which is significantly faster than .where()
+    delta = price.diff().fillna(0)
+    gain = delta.clip(lower=0).rolling(window=14).mean()
+    loss = (-delta.clip(upper=0)).rolling(window=14).mean()
     rs = gain / loss
     df['RSI_14'] = 100 - (100 / (1 + rs))
     # Handle division by zero or NaN
     df['RSI_14'] = df['RSI_14'].fillna(50) 
 
     # Bollinger Bands (20, 2)
-    df['BB_Mid'] = df['SMA_20']  # Reuse SMA_20 calculation
-    df['BB_Std'] = df['price'].rolling(window=20).std()
-    df['BB_Upper'] = df['BB_Mid'] + (df['BB_Std'] * 2)
-    df['BB_Lower'] = df['BB_Mid'] - (df['BB_Std'] * 2)
+    bb_std = rolling_20.std()
+    df['BB_Mid'] = sma_20  # Reuse SMA_20 calculation
+    df['BB_Std'] = bb_std
+    df['BB_Upper'] = sma_20 + (bb_std * 2)
+    df['BB_Lower'] = sma_20 - (bb_std * 2)
 
     return df
 
