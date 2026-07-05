@@ -78,3 +78,7 @@
 ## 2025-06-23 - Reuse redundant DataFrame operations
 **Learning:** Re-calculating identical Pandas rolling operations (like `df['price'].rolling(window=20).mean()` for SMA_20 and then later for BB_Mid) causes unnecessary and slow redundant computation overhead.
 **Action:** Always assign and reuse pre-calculated columns when multiple technical indicators rely on the exact same base metric (like SMA). This prevents doubling the execution time of expensive dataframe rolling aggregations.
+## 2025-06-25 - Reuse pandas rolling objects and columns
+
+**Learning:** Re-calculating identical Pandas rolling operations (like `df['price'].rolling(window=20)`) and repeating dictionary lookups (`df['price']`) causes unnecessary overhead.
+**Action:** Always assign and reuse pre-calculated columns when multiple technical indicators rely on the exact same base metric (like SMA and BB). Store the `.rolling()` window object or base series in a local variable to prevent doubling the execution time of expensive dataframe aggregations and lookups.
