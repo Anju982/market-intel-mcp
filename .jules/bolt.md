@@ -75,3 +75,6 @@
 ## 2024-05-25 - Iterating Pandas DataFrame is slow
 **Learning:** `data.iterrows()` was used in `app/core/historical.py` to parse results from `yfinance`. Iterating pandas dataframes row-by-row is known to be very slow due to Python object overhead on each row.
 **Action:** Always favor extracting data via vectorization (`df["Column"].tolist()`) and zipping lists together. This took a typical 300-row extraction from ~280ms down to ~3ms.
+## 2024-07-28 - DuckDuckGo search API blocking async event loop
+**Learning:** `duckduckgo_search` library (`DDGS`) is a synchronous library and executing `ddgs.text()` directly inside an `async` function (`MarketIntelligence.get_search_signals`) will block the main async event loop, stalling concurrent tasks.
+**Action:** Always offload synchronous network calls using `run_in_executor` or `asyncio.to_thread` when executing inside high-throughput FastAPI/async contexts.
