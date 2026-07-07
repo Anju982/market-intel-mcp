@@ -50,9 +50,12 @@ class MarketIntelligence:
     async def get_search_signals(self, query: str, max_results: int = 5) -> List[Dict]:
         """Fetch raw search signals from DuckDuckGo."""
         try:
-            with DDGS() as ddgs:
-                results = list(ddgs.text(query, max_results=max_results))
-                return results
+            import asyncio
+            def _search():
+                with DDGS() as ddgs:
+                    return list(ddgs.text(query, max_results=max_results))
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(None, _search)
         except Exception as e:
             logger.error(f"DuckDuckGo search error: {e}")
             return []

@@ -272,17 +272,9 @@ class TickerResolver:
             logger.warning("Gemini API key not found. LLM resolution disabled.")
             
         self.cache = TickerCache()
-        self.l1_cache = OrderedDict()
-        self.l1_lock = threading.Lock()
-        self.l1_max_size = 1000
-        self._l1_cache = OrderedDict()
-        self._l1_max_size = 1000
-        from collections import OrderedDict
-        self._memory_cache = OrderedDict()
-        self._memory_cache_max_size = 1000
 
         # Thread-safe L1 memory cache (max 1000 items)
-        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_cache = OrderedDict()
         self.l1_lock = threading.Lock()
         self.l1_max_size = 1000
 
@@ -335,166 +327,72 @@ class TickerResolver:
             self._memory_cache.popitem(last=False)
 
     async def resolve(self, user_input: str) -> Dict[str, Any]:
+        normalized = self.normalize_input(user_input)
+        
         # 0. Check L1 Memory Cache (Fastest)
         with self.l1_lock:
-            if user_input in self.l1_cache:
-                # Move to end to maintain LRU property
-                self.l1_cache.move_to_end(user_input)
-                return self.l1_cache[user_input]
-
-        normalized = self.normalize_input(user_input)
-        loop = asyncio.get_running_loop()
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-        
-        # 0. Check L1 cache
-        with self.l1_lock:
             if normalized in self.l1_cache:
-                # Move to end to mark as recently used
                 self.l1_cache.move_to_end(normalized)
                 return self.l1_cache[normalized]
 
         loop = asyncio.get_running_loop()
 
-        def store_result(result):
-            # Store in L1 Cache
-            with self.l1_lock:
-                self.l1_cache[normalized] = result
-                if len(self.l1_cache) > self.l1_max_size:
-                    self.l1_cache.popitem(last=False)
-            # Store in Vector Cache asynchronously
-            loop.run_in_executor(None, self.cache.store, user_input, result)
-        loop = asyncio.get_running_loop()
-        if normalized in self._l1_cache:
-            self._l1_cache.move_to_end(normalized)
-            return self._l1_cache[normalized]
-
-        if normalized in self._memory_cache:
-            self._memory_cache.move_to_end(normalized)
-            return self._memory_cache[normalized]
-
         # 1. ALIAS_RULES exact match
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
+            self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
-            self._store_result(user_input, result)
-            store_result(result)
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, self.cache.store, user_input, result)
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
-            self._update_caches(normalized, user_input, result)
-            self.cache.store(user_input, result)
-            self._update_memory_cache(normalized, result)
             return result
             
         # 2. RESOLVED_TABLE exact key match
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
             result = self._build_response_from_key(upper_norm, "high", "exact_table")
+            self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
-            self._store_result(user_input, result)
-            store_result(result)
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, self.cache.store, user_input, result)
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
-            self._update_caches(normalized, user_input, result)
-            self.cache.store(user_input, result)
-            self._update_memory_cache(normalized, result)
             return result
             
         # 3. Fast L1 cache check
         l1_cached = self.cache.get_l1(normalized)
         if l1_cached:
+            self._store_result(normalized, l1_cached)
             return l1_cached
 
         # 4. Vector cache search
         try:
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
-            cached = await loop.run_in_executor(None, self.cache.search, normalized) if loop else self.cache.search(normalized)
             if cached:
                 # If found in L2, backfill L1
-                self._store_result(user_input, cached)
-                with self.l1_lock:
-                    self.l1_cache[normalized] = cached
-                    if len(self.l1_cache) > self.l1_max_size:
-                        self.l1_cache.popitem(last=False)
-                self._l1_cache[normalized] = cached
-                self._l1_cache.move_to_end(normalized)
-                if len(self._l1_cache) > self._l1_max_size:
-                    self._l1_cache.popitem(last=False)
-                self._update_memory_cache(normalized, cached)
+                self._store_result(normalized, cached)
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
             
-        # 4. Dynamic symbol shortcut
+        # 5. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
+            self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
-            self._store_result(user_input, result)
-            store_result(result)
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, self.cache.store, user_input, result)
-            await loop.run_in_executor(None, self.cache.store, user_input, result)
-            loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
-            self._update_caches(normalized, user_input, result)
-            self.cache.store(user_input, result)
-            self._update_memory_cache(normalized, result)
             return result
             
-        # 5. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
+        # 6. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
+            self._store_result(normalized, search_result)
             loop.run_in_executor(None, self.cache.store, user_input, search_result)
-            self._store_result(user_input, search_result)
-            store_result(search_result)
-            await loop.run_in_executor(None, self.cache.store, user_input, search_result)
-            asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, search_result))
-            await loop.run_in_executor(None, self.cache.store, user_input, search_result)
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, self.cache.store, user_input, search_result)
-            await loop.run_in_executor(None, self.cache.store, user_input, search_result)
-            loop.run_in_executor(None, self.cache.store, user_input, search_result) if loop else self.cache.store(user_input, search_result)
-            self._update_caches(normalized, user_input, search_result)
-            self.cache.store(user_input, search_result)
-            self._update_memory_cache(normalized, search_result)
             return search_result
 
-        # 6. Gemini LLM fallback
+        # 7. Gemini LLM fallback
         if self.client:
             result = await self._resolve_with_gemini(user_input)
             if result.get("key"):
+                self._store_result(normalized, result)
                 loop.run_in_executor(None, self.cache.store, user_input, result)
-                self._store_result(user_input, result)
-                store_result(result)
-                await loop.run_in_executor(None, self.cache.store, user_input, result)
-                asyncio.create_task(asyncio.to_thread(self.cache.store, user_input, result))
-                await loop.run_in_executor(None, self.cache.store, user_input, result)
-                loop = asyncio.get_running_loop()
-                loop.run_in_executor(None, self.cache.store, user_input, result)
-                await loop.run_in_executor(None, self.cache.store, user_input, result)
-                loop.run_in_executor(None, self.cache.store, user_input, result) if loop else self.cache.store(user_input, result)
-                self._update_caches(normalized, user_input, result)
-                self.cache.store(user_input, result)
-                self._update_memory_cache(normalized, result)
                 return result
 
         failed_response = self._build_failed_response(user_input)
-        self._update_memory_cache(normalized, failed_response)
+        self._store_result(normalized, failed_response)
         return failed_response
 
     async def _resolve_via_search(self, query: str) -> Optional[Dict[str, Any]]:
