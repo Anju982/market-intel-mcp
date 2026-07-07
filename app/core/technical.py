@@ -10,25 +10,22 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or 'price' not in df.columns:
         return df
 
-    price = df['price']
-
-    # Pre-calculate rolling window for reuse
-    rolling_20 = price.rolling(window=20)
+    # Cache the 20-period rolling window to avoid redundant O(N) operations
+    # since both SMA_20 and BB_Std use the exact same window.
+    rolling_20 = df['price'].rolling(window=20)
 
     # SMA
     df['SMA_20'] = rolling_20.mean()
-    df['SMA_50'] = price.rolling(window=50).mean()
+    df['SMA_50'] = df['price'].rolling(window=50).mean()
 
     # EMA
     df['EMA_20'] = price.ewm(span=20, adjust=False).mean()
 
     # RSI (14)
     delta = price.diff()
-    # Optimize: Use clip instead of where to avoid slow pandas logic
-    gain = delta.clip(lower=0).rolling(window=14).mean()
-    loss = (-delta.clip(upper=0)).rolling(window=14).mean()
+    gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
     rs = gain / loss
-    # Handle division by zero or NaN efficiently with fillna
     df['RSI_14'] = (100 - (100 / (1 + rs))).fillna(50)
 
     # Bollinger Bands (20, 2)
