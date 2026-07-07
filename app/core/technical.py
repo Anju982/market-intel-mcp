@@ -19,10 +19,10 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df['SMA_50'] = df['price'].rolling(window=50).mean()
 
     # EMA
-    df['EMA_20'] = df['price'].ewm(span=20, adjust=False).mean()
+    df['EMA_20'] = price.ewm(span=20, adjust=False).mean()
 
     # RSI (14)
-    delta = df['price'].diff()
+    delta = price.diff()
     gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
     rs = gain / loss
