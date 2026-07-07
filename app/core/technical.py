@@ -26,9 +26,7 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
     rs = gain / loss
-    df['RSI_14'] = 100 - (100 / (1 + rs))
-    # Handle division by zero or NaN
-    df['RSI_14'] = df['RSI_14'].fillna(50) 
+    df['RSI_14'] = (100 - (100 / (1 + rs))).fillna(50)
 
     # Bollinger Bands (20, 2)
     df['BB_Mid'] = df['SMA_20']  # Reuse SMA_20 calculation
