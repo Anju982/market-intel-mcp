@@ -18,13 +18,18 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df['SMA_20'] = rolling_20.mean()
     df['SMA_50'] = df['price'].rolling(window=50).mean()
 
+    # Cache price column to variable for speed
+    price = df['price']
+
     # EMA
     df['EMA_20'] = price.ewm(span=20, adjust=False).mean()
 
     # RSI (14)
     delta = price.diff()
-    gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+
+    # Use vectorized .clip() which is faster than .where() and properly handles NaNs
+    gain = delta.clip(lower=0).fillna(0).rolling(window=14).mean()
+    loss = -delta.clip(upper=0).fillna(0).rolling(window=14).mean()
     rs = gain / loss
     df['RSI_14'] = (100 - (100 / (1 + rs))).fillna(50)
 
