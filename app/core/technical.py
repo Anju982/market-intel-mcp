@@ -10,13 +10,17 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or 'price' not in df.columns:
         return df
 
-    # Cache the 20-period rolling window to avoid redundant O(N) operations
-    # since both SMA_20 and BB_Std use the exact same window.
-    rolling_20 = df['price'].rolling(window=20)
+    # Bolt Optimization: Extract 'price' column to fix NameError in EMA_20 calculation
+    # and reuse for all indicators.
+    price = df['price']
+
+    # Bolt Optimization: Cache the 20-period rolling window to avoid redundant O(N) operations
+    # and re-creation overhead since both SMA_20 and BB_Std use the exact same window.
+    rolling_20 = price.rolling(window=20)
 
     # SMA
     df['SMA_20'] = rolling_20.mean()
-    df['SMA_50'] = df['price'].rolling(window=50).mean()
+    df['SMA_50'] = price.rolling(window=50).mean()
 
     # EMA
     df['EMA_20'] = price.ewm(span=20, adjust=False).mean()
