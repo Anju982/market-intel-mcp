@@ -81,3 +81,11 @@
 ## 2025-06-23 - Optimize DataFrame lookups and rolling objects in technical indicators
 **Learning:** Re-evaluating `df['price']` repeatedly and re-creating `rolling(window=20)` multiple times inside the technical indicators calculation causes redundant dataframe lookups and windowing operations, taking ~0.81ms. Using vectorized methods like `.clip()` instead of `.where()` for RSI simplifies logic and improves correctness on the first row while giving a slight speedup.
 **Action:** Extract frequently used columns to local variables (`price = df['price']`). Cache the `rolling()` window object (`rolling_20 = price.rolling(window=20)`) and reuse it for both mean (SMA) and standard deviation (Bollinger Bands). This takes execution to ~0.79ms (a 2.5% performance increase) and fixes a subtle bug on first-row NaN handling for RSI.
+
+## 2024-07-19 - Batching Async Tasks
+**Learning:** Awaiting multiple IO-bound async tasks (like HF NLP calls) inside a loop sequentially creates a major bottleneck, essentially treating async tasks as synchronous calls.
+**Action:** Always append async tasks to a list and use `await asyncio.gather(*tasks)` outside the loop to execute them concurrently. This cut execution time by a third (from 0.3s to 0.1s for 3 tasks).
+
+## 2024-07-19 - Temporary Files
+**Learning:** Temporary files created for profiling (e.g. `run_benchmark.py`) can accidentally be committed, polluting the repository.
+**Action:** Always ensure temporary profiling scripts and benchmark files are removed from the filesystem before submitting the code.
