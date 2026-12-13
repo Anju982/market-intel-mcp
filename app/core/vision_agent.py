@@ -3,7 +3,7 @@ import json
 import logging
 import tempfile
 import asyncio
-from typing import List, Dict, Tuple
+from typing import List, Dict, Optional, Tuple
 from PIL import Image
 
 import pandas as pd
