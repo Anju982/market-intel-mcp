@@ -28,6 +28,11 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # since both SMA_20 and BB_Std use the exact same window.
     rolling_20 = price.rolling(window=20)
 
+    # SMA
+    sma_20 = rolling_20.mean()
+    df['SMA_20'] = sma_20
+    df['SMA_50'] = price.rolling(window=50).mean()
+
     # Store sma_20 in a variable to avoid dictionary lookups during BB calculation
     sma_20 = rolling_20.mean()
 
@@ -53,6 +58,9 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df['RSI_14'] = (100 - (100 / (1 + rs))).fillna(50)
 
     # Bollinger Bands (20, 2)
+    df['BB_Mid'] = sma_20  # Reuse SMA_20 calculation
+    bb_std = rolling_20.std()
+    df['BB_Std'] = bb_std
     bb_std = rolling_20.std()
     df['BB_Mid'] = sma_20
     df['BB_Std'] = bb_std
