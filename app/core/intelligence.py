@@ -119,11 +119,49 @@ class MarketIntelligence:
             results = await asyncio.gather(*nlp_tasks) if nlp_tasks else []
 
             for i, s in enumerate(signals[:3]):
+            nlp_tasks = []
+            for s in signals[:3]:
+                nlp_tasks.append(self.nlp.get_sentiment(s['body']))
+                nlp_tasks.append(self.nlp.categorize_news(s['title'], ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"]))
+
+            # Execute all tasks concurrently
+            results = await asyncio.gather(*nlp_tasks)
+
+            for i, s in enumerate(signals[:3]):
+                sentiment = results[i * 2]
+                sector = results[i * 2 + 1]
+        if self.nlp and signals:
+            # Enrich top 3 signals with HF NLP concurrently
+            tasks = []
+            top_signals = signals[:3]
+            for s in top_signals:
+                tasks.append(self.nlp.get_sentiment(s['body']))
+                tasks.append(self.nlp.categorize_news(s['title'], ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"]))
+
+            results = await asyncio.gather(*tasks)
+
+            for i, s in enumerate(top_signals):
                 sentiment = results[i*2]
                 sector = results[i*2 + 1]
                 signal_text_parts.append(
                     f"- [{sector}] {s['title']} (Sentiment: {sentiment['label']}, Score: {sentiment['score']:.2f})"
                 )
+        if self.nlp:
+            # Enrich top 3 signals with HF NLP concurrently to improve performance
+            nlp_tasks = []
+            for s in signals[:3]:
+                nlp_tasks.append(self.nlp.get_sentiment(s['body']))
+                nlp_tasks.append(self.nlp.categorize_news(s['title'], ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"]))
+
+            if nlp_tasks:
+                nlp_results = await asyncio.gather(*nlp_tasks)
+                
+                for i, s in enumerate(signals[:3]):
+                    sentiment = nlp_results[i*2]
+                    sector = nlp_results[i*2 + 1]
+                    signal_text_parts.append(
+                        f"- [{sector}] {s['title']} (Sentiment: {sentiment['label']}, Score: {sentiment['score']:.2f})"
+                    )
             
             # Add remaining signals without enrichment to save tokens/time
             for s in signals[3:]:

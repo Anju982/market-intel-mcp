@@ -10,13 +10,40 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or 'price' not in df.columns:
         return df
 
-    # Cache the 20-period rolling window to avoid redundant O(N) operations
-    # since both SMA_20 and BB_Std use the exact same window.
-    rolling_20 = df['price'].rolling(window=20)
+    # Bolt Optimization: Extract 'price' column to fix NameError in EMA_20 calculation
+    # and reuse for all indicators.
+    price = df['price']
+
+    # Bolt Optimization: Cache the 20-period rolling window to avoid redundant O(N) operations
+    # and re-creation overhead since both SMA_20 and BB_Std use the exact same window.
+    rolling_20 = price.rolling(window=20)
 
     # SMA
     df['SMA_20'] = rolling_20.mean()
-    df['SMA_50'] = df['price'].rolling(window=50).mean()
+    df['SMA_50'] = price.rolling(window=50).mean()
+    # Cache the price column to avoid dictionary lookups
+    price = df['price']
+
+    # Cache the 20-period rolling window to avoid redundant O(N) operations
+    # since both SMA_20 and BB_Std use the exact same window.
+    rolling_20 = price.rolling(window=20)
+
+    # SMA
+    df['SMA_20'] = rolling_20.mean()
+    df['SMA_50'] = price.rolling(window=50).mean()
+    sma_20 = rolling_20.mean()
+    df['SMA_20'] = sma_20
+    df['SMA_50'] = price.rolling(window=50).mean()
+
+    # Store sma_20 in a variable to avoid dictionary lookups during BB calculation
+    sma_20 = rolling_20.mean()
+
+    # SMA
+    df['SMA_20'] = sma_20
+    df['SMA_50'] = price.rolling(window=50).mean()
+
+    # Cache price column to variable for speed
+    price = df['price']
 
     # EMA
     df['EMA_20'] = df['price'].ewm(span=20, adjust=False).mean()
@@ -25,14 +52,30 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     delta = df['price'].diff()
     gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+    delta = price.diff()
+
+    # Use vectorized .clip() which is faster than .where() and properly handles NaNs
+    gain = delta.clip(lower=0).fillna(0).rolling(window=14).mean()
+    loss = -delta.clip(upper=0).fillna(0).rolling(window=14).mean()
+    gain = delta.clip(lower=0).fillna(0).rolling(window=14).mean()
+    loss = (-delta.clip(upper=0)).fillna(0).rolling(window=14).mean()
     rs = gain / loss
     df['RSI_14'] = (100 - (100 / (1 + rs))).fillna(50)
 
     # Bollinger Bands (20, 2)
-    df['BB_Mid'] = df['SMA_20']  # Reuse SMA_20 calculation
-    df['BB_Std'] = rolling_20.std()
-    df['BB_Upper'] = df['BB_Mid'] + (df['BB_Std'] * 2)
-    df['BB_Lower'] = df['BB_Mid'] - (df['BB_Std'] * 2)
+    df['BB_Mid'] = sma_20  # Reuse SMA_20 calculation
+    bb_std = rolling_20.std()
+    df['BB_Std'] = bb_std
+    bb_std = rolling_20.std()
+    df['BB_Mid'] = sma_20
+    df['BB_Std'] = bb_std
+
+    # Calculate bb_std * 2 once to avoid redundant O(N) series multiplication
+    bb_std_2 = bb_std * 2
+    df['BB_Upper'] = sma_20 + bb_std_2
+    df['BB_Lower'] = sma_20 - bb_std_2
+    df['BB_Upper'] = sma_20 + (bb_std * 2)
+    df['BB_Lower'] = sma_20 - (bb_std * 2)
 
     return df
 

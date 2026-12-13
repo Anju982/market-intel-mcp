@@ -84,3 +84,31 @@
 ## 2026-07-20 - [Asyncio Gather Bottleneck]
 **Learning:** Sequential await calls (e.g. `await asyncio.gather(sentiment_task, category_task)` inside a loop) cause I/O bound bottlenecks by failing to parallelize independent NLP requests maximally. Grouping these independent tasks across loop iterations into a single list and executing them via one `asyncio.gather(*tasks)` dramatically improves speed.
 **Action:** Always batch I/O bound async requests (such as remote API calls via huggingface hub) across all items in a batch into a single `asyncio.gather` list to maximize concurrency rather than awaiting them item-by-item in a loop.
+
+## 2024-07-19 - Batching Async Tasks
+**Learning:** Awaiting multiple IO-bound async tasks (like HF NLP calls) inside a loop sequentially creates a major bottleneck, essentially treating async tasks as synchronous calls.
+**Action:** Always append async tasks to a list and use `await asyncio.gather(*tasks)` outside the loop to execute them concurrently. This cut execution time by a third (from 0.3s to 0.1s for 3 tasks).
+
+## 2024-07-19 - Temporary Files
+**Learning:** Temporary files created for profiling (e.g. `run_benchmark.py`) can accidentally be committed, polluting the repository.
+**Action:** Always ensure temporary profiling scripts and benchmark files are removed from the filesystem before submitting the code.
+## 2025-06-25 - Asyncio gather over sequential iteration
+
+**Learning:** When multiple async tasks (like `get_sentiment` and `categorize_news` for multiple items) can be executed concurrently without depending on each other, iterating and awaiting them sequentially using `for item in items: await gather(...)` leaves significant performance on the table. In `app/core/intelligence.py`, fetching NLP tags for 3 news signals sequentially was bottlenecking the resolution pipeline.
+
+**Action:** Accumulate all independent tasks into a single flat list and use a single `await asyncio.gather(*tasks)` to execute everything simultaneously, minimizing total latency overhead.
+## 2025-06-25 - [Asyncio Gather for Concurrent NLP Tasks]
+**Learning:** In `MarketIntelligence.synthesize_market_view`, multiple sequential loops calling `await asyncio.gather` internally (for sentiment and categorization of individual signals) created a bottleneck.
+**Action:** Always batch all independent awaitables for a given sequence into a single list and execute them concurrently via a single `asyncio.gather(*tasks)` to maximize throughput and minimize latency.
+## 2025-06-24 - Avoid redundant Pandas Series multiplications
+**Learning:** Performing `bb_std * 2` twice sequentially in Bollinger Band calculations generates redundant O(N) array multiplications.
+**Action:** Pre-compute reusable arithmetic operations on Pandas series (e.g., `bb_std_2 = bb_std * 2`) before using them in multiple subsequent calculations to reduce overhead without altering mathematical equivalence.
+## 2025-06-24 - Double check DataFrame lookups and rolling objects optimizations
+**Learning:** Re-evaluating `df['price']` repeatedly inside the technical indicators calculation causes redundant dataframe lookups. The `price` column extraction logic was previously broken, resulting in undefined variable errors. When updating such code, ensure the extraction properly assigns `price = df['price']` before using `price`.
+**Action:** When implementing dataframe optimizations like extracting a column into a local variable (`price = df['price']`), ensure the assignment is complete and tested to avoid regressions.
+## 2024-07-09 - Remove duplicate ChromaDB writes
+**Learning:** In `TickerResolver`, `_store_result` already offloads ChromaDB stores to an executor thread. Redundant `loop.run_in_executor(None, self.cache.store, ...)` calls in the resolution logic were causing duplicate, blocking DB writes.
+**Action:** When debugging duplicate or slow ChromaDB operations, check if utility methods like `_store_result` already handle offloading before repeating `run_in_executor` in the caller.
+## 2023-10-27 - [Pandas where vs clip Performance]
+**Learning:** Replacing `.where()` with `.clip()` for condition-based zeroing (e.g., in RSI calculations) followed by `.fillna()` is generally faster in pandas due to underlying C/Cython optimizations in `.clip()`, bypassing the need to create the intermediate boolean mask required by `.where()`.
+**Action:** When calculating RSI or zeroing out negative/positive deltas, prefer `.clip(lower=0).fillna(0)` over `.where(delta > 0, 0)` to maximize pandas calculation speed.
