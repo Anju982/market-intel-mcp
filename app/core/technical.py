@@ -29,6 +29,8 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     rolling_20 = price.rolling(window=20)
 
     # SMA
+    df['SMA_20'] = rolling_20.mean()
+    df['SMA_50'] = price.rolling(window=50).mean()
     sma_20 = rolling_20.mean()
     df['SMA_20'] = sma_20
     df['SMA_50'] = price.rolling(window=50).mean()
