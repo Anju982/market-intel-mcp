@@ -81,3 +81,12 @@
 ## 2025-06-23 - Optimize DataFrame lookups and rolling objects in technical indicators
 **Learning:** Re-evaluating `df['price']` repeatedly and re-creating `rolling(window=20)` multiple times inside the technical indicators calculation causes redundant dataframe lookups and windowing operations, taking ~0.81ms. Using vectorized methods like `.clip()` instead of `.where()` for RSI simplifies logic and improves correctness on the first row while giving a slight speedup.
 **Action:** Extract frequently used columns to local variables (`price = df['price']`). Cache the `rolling()` window object (`rolling_20 = price.rolling(window=20)`) and reuse it for both mean (SMA) and standard deviation (Bollinger Bands). This takes execution to ~0.79ms (a 2.5% performance increase) and fixes a subtle bug on first-row NaN handling for RSI.
+## 2025-06-24 - Double check DataFrame lookups and rolling objects optimizations
+**Learning:** Re-evaluating `df['price']` repeatedly inside the technical indicators calculation causes redundant dataframe lookups. The `price` column extraction logic was previously broken, resulting in undefined variable errors. When updating such code, ensure the extraction properly assigns `price = df['price']` before using `price`.
+**Action:** When implementing dataframe optimizations like extracting a column into a local variable (`price = df['price']`), ensure the assignment is complete and tested to avoid regressions.
+## 2024-07-09 - Remove duplicate ChromaDB writes
+**Learning:** In `TickerResolver`, `_store_result` already offloads ChromaDB stores to an executor thread. Redundant `loop.run_in_executor(None, self.cache.store, ...)` calls in the resolution logic were causing duplicate, blocking DB writes.
+**Action:** When debugging duplicate or slow ChromaDB operations, check if utility methods like `_store_result` already handle offloading before repeating `run_in_executor` in the caller.
+## 2023-10-27 - [Pandas where vs clip Performance]
+**Learning:** Replacing `.where()` with `.clip()` for condition-based zeroing (e.g., in RSI calculations) followed by `.fillna()` is generally faster in pandas due to underlying C/Cython optimizations in `.clip()`, bypassing the need to create the intermediate boolean mask required by `.where()`.
+**Action:** When calculating RSI or zeroing out negative/positive deltas, prefer `.clip(lower=0).fillna(0)` over `.where(delta > 0, 0)` to maximize pandas calculation speed.
