@@ -56,6 +56,11 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     bb_std = rolling_20.std()
     df['BB_Mid'] = sma_20
     df['BB_Std'] = bb_std
+
+    # Calculate bb_std * 2 once to avoid redundant O(N) series multiplication
+    bb_std_2 = bb_std * 2
+    df['BB_Upper'] = sma_20 + bb_std_2
+    df['BB_Lower'] = sma_20 - bb_std_2
     df['BB_Upper'] = sma_20 + (bb_std * 2)
     df['BB_Lower'] = sma_20 - (bb_std * 2)
 
