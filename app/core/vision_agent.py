@@ -8,9 +8,7 @@ from PIL import Image
 
 import pandas as pd
 import plotly.graph_objects as go
-from google import genai
-from google.genai import types
-
+from app.core.ai_provider import AIClient, get_ai_client, parse_json_response
 from app.core.historical import get_historical_prices
 from app.core.technical import calculate_indicators, add_indicators_to_fig
 from app.core.intelligence import get_intelligence_engine
@@ -44,14 +42,16 @@ Analyze the chart and context now and generate the JSON.
 """
 
 class VisionAgent:
-    def __init__(self, gemini_api_key: str):
-        self.api_key = gemini_api_key
-        if self.api_key:
-            self.client = genai.Client(api_key=self.api_key)
-            self.model_id = 'gemini-2.5-flash'
+    def __init__(self, gemini_api_key: Optional[str] = None, ai_client: Optional[AIClient] = None):
+        if ai_client is not None:
+            self.ai_client = ai_client
+        elif gemini_api_key is not None and not os.getenv("AI_PROVIDER") and not os.getenv("OLLAMA_API_KEY"):
+            self.ai_client = AIClient(provider="gemini", gemini_api_key=gemini_api_key)
         else:
-            self.client = None
-            logger.warning("Gemini API key not found. Vision features will be limited.")
+            self.ai_client = get_ai_client()
+
+    def is_configured(self) -> bool:
+        return self.ai_client.is_configured()
 
     async def generate_chart_image(self, symbol: str, df: pd.DataFrame, indicators: List[str]) -> str:
         """
@@ -99,36 +99,19 @@ class VisionAgent:
 
     async def analyze_chart(self, symbol: str, image_path: str, web_signals: str) -> Dict:
         """
-        Sends the image to Gemini 2.0 Flash and requests structured JSON output.
+        Sends the chart image to the active AI provider and requests structured JSON output.
         """
-        if not self.client:
-            return {"error": "API Key not configured."}
+        if not self.ai_client.is_configured():
+            return {"error": self.ai_client.missing_key_message()}
 
+        raw_text = ""
         try:
-            # Load the image using PIL
-            img = Image.open(image_path)
-            
-            # Formulate the prompt
             prompt = VISION_PROMPT.replace("<TICKER>", symbol).replace("<WEB_SIGNALS>", web_signals)
-
-            # Generate content
-            response = await asyncio.to_thread(
-                self.client.models.generate_content,
-                model=self.model_id,
-                contents=[prompt, img],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                )
-            )
-
-            # Parse JSON response
-            try:
-                result = json.loads(response.text)
-                return result
-            except json.JSONDecodeError:
-                logger.error(f"Failed to decode JSON from Gemini: {response.text}")
-                return {"error": "Invalid JSON response from model", "raw": response.text}
-                
+            raw_text = await self.ai_client.generate_vision(prompt, image_path, json_mode=True)
+            return parse_json_response(raw_text)
+        except json.JSONDecodeError:
+            logger.error(f"Failed to decode JSON from {self.ai_client.provider}: {raw_text}")
+            return {"error": "Invalid JSON response from model", "raw": raw_text}
         except Exception as e:
             logger.error(f"Error during Vision analysis for {symbol}: {e}")
             return {"error": str(e)}
@@ -211,6 +194,5 @@ vision_agent_instance = None
 def get_vision_agent() -> VisionAgent:
     global vision_agent_instance
     if vision_agent_instance is None:
-        api_key = os.getenv("GEMINI_API_KEY")
-        vision_agent_instance = VisionAgent(api_key)
+        vision_agent_instance = VisionAgent(ai_client=get_ai_client())
     return vision_agent_instance

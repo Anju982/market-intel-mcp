@@ -9,6 +9,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, CallbackQueryHandler
 from app.config.config import SYMBOL_MAP, CATEGORIES
 from app.core.historical import get_historical_prices, YFINANCE_TICKERS
+from app.core.ai_provider import get_ai_client
 from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
 from app.core import technical
@@ -119,7 +120,7 @@ async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Get data (Lazy-Fetch)
         osint_data = await manager.get_latest_monitor_data()
         
-        # Synthesize with Gemini
+        # Synthesize with active AI provider
         engine = get_intelligence_engine()
         analysis = await engine.synthesize_geopolitical_threat(osint_data)
         
@@ -258,9 +259,67 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/sentiment <symbol>  - Analyst ratings & news consensus\n"
         "/movers [type]       - Top gainers, losers, or most active\n"
         "/aliases             - Show all supported asset aliases\n"
+        "/provider [name]     - View/switch AI provider & Ollama Cloud models\n"
         "/help                - Show all commands"
     )
     await update.effective_message.reply_text(message)
+
+
+async def provider_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """View or switch the active AI provider (ollama / gemini) and Ollama Cloud models."""
+    ai_client = get_ai_client()
+    args = context.args or []
+
+    if not args:
+        status = ai_client.get_status()
+        avail = status["available_providers"]
+        msg = (
+            f"🤖 <b>ACTIVE AI PROVIDER</b>\n"
+            f"• Provider: <code>{html.escape(status['provider'])}</code> "
+            f"({'✅ ready' if status['configured'] else '⚠️ missing API key'})\n"
+            f"• Text Model: <code>{html.escape(status['model'])}</code>\n"
+            f"• Vision Model: <code>{html.escape(status['vision_model'])}</code>\n\n"
+            f"<b>Configured Providers</b>\n"
+            f"• <code>ollama</code>: {'✅' if avail['ollama']['configured'] else '❌'} "
+            f"(<code>{html.escape(avail['ollama']['model'])}</code> / <code>{html.escape(avail['ollama']['vision_model'])}</code>)\n"
+            f"• <code>gemini</code>: {'✅' if avail['gemini']['configured'] else '❌'} "
+            f"(<code>{html.escape(avail['gemini']['model'])}</code>)\n\n"
+            f"<b>Usage:</b>\n"
+            f"• <code>/provider ollama [model] [vision_model]</code>\n"
+            f"• <code>/provider gemini [model]</code>\n"
+            f"• <code>/provider models</code> (list Ollama Cloud models)"
+        )
+        await update.effective_message.reply_html(msg)
+        return
+
+    subcmd = args[0].lower()
+    if subcmd == "models":
+        try:
+            models = await ai_client.list_ollama_models()
+            if not models:
+                await update.effective_message.reply_text("No Ollama Cloud models returned.")
+                return
+            names = [m.get("name", "") for m in models if m.get("name")][:30]
+            lines = "\n".join(f"• <code>{html.escape(n)}</code>" for n in names)
+            await update.effective_message.reply_html(
+                f"☁️ <b>OLLAMA CLOUD MODELS</b> ({len(models)} total)\n{lines}"
+            )
+        except Exception as e:
+            await update.effective_message.reply_text(f"Failed to list Ollama Cloud models: {str(e)}")
+        return
+
+    model_arg = args[1] if len(args) > 1 else None
+    vision_arg = args[2] if len(args) > 2 else None
+    try:
+        status = ai_client.select_provider(subcmd, model=model_arg, vision_model=vision_arg)
+        warn = "" if status["configured"] else f"\n⚠️ {html.escape(ai_client.missing_key_message())}"
+        await update.effective_message.reply_html(
+            f"✅ Switched AI provider to <code>{html.escape(status['provider'])}</code>\n"
+            f"• Text Model: <code>{html.escape(status['model'])}</code>\n"
+            f"• Vision Model: <code>{html.escape(status['vision_model'])}</code>{warn}"
+        )
+    except ValueError as e:
+        await update.effective_message.reply_text(str(e))
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await start_command(update, context)

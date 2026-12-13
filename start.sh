@@ -8,8 +8,11 @@ if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
     echo "WARNING: TELEGRAM_BOT_TOKEN is not set. Bot will not start."
 fi
 
-if [ -z "$GEMINI_API_KEY" ]; then
-    echo "WARNING: GEMINI_API_KEY is not set. AI features will be limited."
+AI_PROVIDER_LOWER=$(echo "${AI_PROVIDER:-ollama}" | tr '[:upper:]' '[:lower:]')
+if [ "$AI_PROVIDER_LOWER" = "ollama" ] && [ -z "$OLLAMA_API_KEY" ]; then
+    echo "WARNING: AI_PROVIDER=ollama but OLLAMA_API_KEY is not set. AI features will be limited."
+elif [ "$AI_PROVIDER_LOWER" = "gemini" ] && [ -z "$GEMINI_API_KEY" ]; then
+    echo "WARNING: AI_PROVIDER=gemini but GEMINI_API_KEY is not set. AI features will be limited."
 fi
 
 # Start FastAPI backend

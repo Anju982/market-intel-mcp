@@ -15,6 +15,7 @@ from app.config.config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
 from app.internal.PricesStore import PricesStore
 from app.internal.NewsStore import NewsStore
 from app.core.historical import get_historical_prices
+from app.core.ai_provider import get_ai_client
 from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
 from app.core.WebSocket import WebSocketManager
@@ -28,7 +29,7 @@ from app.bot.telegram_bot import (
     chart_command, chat_command, resolve_command,
     calendar_command, dividends_command, sentiment_command, movers_command,
     aliases_command, mood_command, monitor_command, world_command,
-    flash_alert_watchdog
+    provider_command, flash_alert_watchdog
 )
 
 # ── Logging Setup ───────────────────────────────────────────────────────────
@@ -165,6 +166,7 @@ async def lifespan(app: FastAPI):
     tg_app.add_handler(CommandHandler("mood", mood_command))
     tg_app.add_handler(CommandHandler("monitor", monitor_command))
     tg_app.add_handler(CommandHandler("world", world_command))
+    tg_app.add_handler(CommandHandler("provider", provider_command))
 
     # Error Handler
     tg_app.add_error_handler(error_handler)
@@ -295,8 +297,8 @@ async def chat_analyst(request: ChatRequest):
     current_metrics = price_store.get_symbol(actual_symbol) or {}
     
     engine = get_intelligence_engine()
-    if not engine.client:
-        return {"symbol": request.symbol, "response": "💬 **Chat Offline**: Analyst AI is not connected. Configure `GEMINI_API_KEY`."}
+    if not engine.is_configured():
+        return {"symbol": request.symbol, "response": f"💬 **Chat Offline**: Analyst AI is not connected. {engine.ai_client.missing_key_message()}"}
 
     response = await engine.chat_with_analyst(actual_symbol, request.query, {"metrics": current_metrics})
     
@@ -359,8 +361,8 @@ async def get_intelligence(symbol: str):
     # 6. Synthesize via engine
     try:
         engine = get_intelligence_engine()
-        if not engine.client:
-            return {"symbol": symbol, "analysis": "🤖 **Intelligence Terminal Offline**: `GEMINI_API_KEY` is not configured on the server. Please check environment variables.", "cached": False}
+        if not engine.is_configured():
+            return {"symbol": symbol, "analysis": f"🤖 **Intelligence Terminal Offline**: {engine.ai_client.missing_key_message()}", "cached": False}
             
         analysis = await engine.synthesize_market_view(actual_symbol, category, current_metrics, historical_data)
         intelligence_cache[actual_symbol] = (now, analysis)
@@ -378,11 +380,11 @@ class VisionRequest(BaseModel):
 async def vision_analysis(request: VisionRequest):
     """
     Multimodal AI Analyst endpoint.
-    Takes a list of symbols and indicator preferences, generates charts, and passes them to Gemini Vision.
+    Takes a list of symbols and indicator preferences, generates charts, and passes them to the configured AI Vision model.
     """
     engine = get_vision_agent()
-    if not engine.client:
-        return {"error": "Multimodal AI Analyst requires GEMINI_API_KEY environment variable."}
+    if not engine.is_configured():
+        return {"error": f"Multimodal AI Analyst unavailable: {engine.ai_client.missing_key_message()}"}
         
     actual_symbols = [SYMBOL_MAP.get(s.upper(), s.upper()) for s in request.symbols]
     
@@ -493,10 +495,53 @@ async def hydrate_asset(symbol: str, range: str = "1Y"):
         logger.error(f"Hydration failed for {symbol}: {e}")
         raise HTTPException(status_code=500, detail=f"Hydration pipeline failed: {str(e)}")
 
+class AIProviderRequest(BaseModel):
+    provider: str
+    model: Optional[str] = None
+    vision_model: Optional[str] = None
+
+
+@app.get("/api/ai/provider")
+async def get_ai_provider_status():
+    """Return active AI provider and model configuration."""
+    return get_ai_client().get_status()
+
+
+@app.post("/api/ai/provider")
+async def set_ai_provider(request: AIProviderRequest):
+    """Select active AI provider ('ollama' or 'gemini') and optional model overrides."""
+    try:
+        return get_ai_client().select_provider(
+            provider=request.provider,
+            model=request.model,
+            vision_model=request.vision_model,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/ai/models")
+async def list_ai_models():
+    """List available Ollama Cloud models from https://ollama.com/api/tags."""
+    ai_client = get_ai_client()
+    try:
+        models = await ai_client.list_ollama_models()
+        return {
+            "provider": ai_client.provider,
+            "models": [m.get("name") for m in models if m.get("name")],
+            "raw": models,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch Ollama Cloud models: {str(e)}")
+
+
 @app.get("/health")
 async def health():
+    ai_client = get_ai_client()
     return {
         "status": "ok",
         "tracked_symbols": len(SYMBOL_MAP),
         "ws_enabled": True,
+        "ai_provider": ai_client.provider,
+        "ai_model": ai_client.active_model,
     }

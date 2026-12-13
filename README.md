@@ -7,11 +7,12 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 
 ## 🚀 Key Features
 - **Real-time Feeds**: Live prices from Finnhub & Yahoo Finance.
-- **Natural Language Ticker Resolution**: Supports queries like `/price natural gas` or `saudi aramco` via a smart resolver with **dynamic search discovery**, Gemini fallback, and ChromaDB vector caching.
+- **Natural Language Ticker Resolution**: Supports queries like `/price natural gas` or `saudi aramco` via a smart resolver with **dynamic search discovery**, selectable LLM fallback, and ChromaDB vector caching.
 - **Serverless NLP Enrichment**: Integrated Hugging Face Inference API for real-time sentiment analysis and sector categorization without local memory overhead.
 - **Dynamic Learning**: The bot automatically "discovers" tickers for brands (e.g., "Sony", "Starbucks") using market search and caches them for future O(1) retrieval.
 - **Telegram Interface**: Comprehensive suite of commands for market data and analysis.
-- **Multimodal AI**: Technical chart analysis via Gemini 2.0 Flash.
+- **Selectable AI Provider**: Switch between **Ollama Cloud** (`https://ollama.com/api`, default) and **Google Gemini** via `.env` (`AI_PROVIDER`) or `/provider` at runtime.
+- **Multimodal AI**: Technical chart analysis via Ollama Cloud Vision (`qwen3-vl:235b-cloud`) or Gemini.
 - **Market Intelligence**: Automated news synthesis and interactive analyst chat.
 
 ## 🤖 Bot Commands
@@ -29,11 +30,13 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 - `/dividends <asset>` - Check dividend history and yield.
 - `/sentiment <asset>` - Analyze analyst ratings and AI news sentiment.
 - `/movers` - List top market gainers and losers.
+- `/provider` - View or switch active AI provider (`ollama` / `gemini`) and Ollama Cloud models.
 
 ## 🛠️ Quick Start
 1. **Env Setup**: Copy `.env.example` to `.env` and fill in:
    - `TELEGRAM_BOT_TOKEN`
-   - `GEMINI_API_KEY`
+   - `AI_PROVIDER` (`ollama` or `gemini`)
+   - `OLLAMA_API_KEY` (plus optional `OLLAMA_MODEL`, `OLLAMA_VISION_MODEL`) and/or `GEMINI_API_KEY`
    - `HUGGINGFACE_TOKEN`
    - `FinHubAPI`
 2. **Install**: `pip install -r requirements.txt`
@@ -83,7 +86,7 @@ The best way to run this for free 24/7 is on a **Google Compute Engine `e2-micro
 ## 🛠 Tech Stack
 - **Backend:** FastAPI, `websockets`, `yfinance`, `huggingface-hub`.
 - **Bot Framework:** `python-telegram-bot`.
-- **AI Models:** Gemini 2.0 Flash, Hugging Face (`FinBERT`, `BART`).
+- **AI Models:** Ollama Cloud (`gpt-oss:120b`, `qwen3-vl:235b-cloud`) or Gemini (`gemini-2.5-flash`), Hugging Face (`FinBERT`, `BART`).
 - **Vector Database:** ChromaDB (for ticker caching).
 - **Frontend:** Streamlit, `plotly`.
 - **Infrastructure:** Docker, GCP (e2-micro).

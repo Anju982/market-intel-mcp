@@ -7,9 +7,8 @@ import hashlib
 import threading
 from collections import OrderedDict
 from typing import Dict, Optional, Any, Set
-from google import genai
 import yfinance as yf
-from collections import OrderedDict
+from app.core.ai_provider import AIClient, get_ai_client, parse_json_response
 from app.core.ticker_cache import TickerCache
 
 logger = logging.getLogger(__name__)
@@ -262,14 +261,13 @@ def _derive_tickers(symbol: str, category: Optional[str] = None) -> dict:
     }
 
 class TickerResolver:
-    def __init__(self, gemini_api_key: Optional[str] = None):
-        self.api_key = gemini_api_key
-        if self.api_key:
-            self.client = genai.Client(api_key=self.api_key)
-            self.model_id = 'gemini-2.5-flash'
+    def __init__(self, gemini_api_key: Optional[str] = None, ai_client: Optional[AIClient] = None):
+        if ai_client is not None:
+            self.ai_client = ai_client
+        elif gemini_api_key is not None and not os.getenv("AI_PROVIDER") and not os.getenv("OLLAMA_API_KEY"):
+            self.ai_client = AIClient(provider="gemini", gemini_api_key=gemini_api_key)
         else:
-            self.client = None
-            logger.warning("Gemini API key not found. LLM resolution disabled.")
+            self.ai_client = get_ai_client()
             
         self.cache = TickerCache()
 
@@ -383,9 +381,9 @@ class TickerResolver:
             loop.run_in_executor(None, self.cache.store, user_input, search_result)
             return search_result
 
-        # 7. Gemini LLM fallback
-        if self.client:
-            result = await self._resolve_with_gemini(user_input)
+        # 7. LLM fallback (Ollama Cloud / Gemini)
+        if self.ai_client.is_configured():
+            result = await self._resolve_with_llm(user_input)
             if result.get("key"):
                 self._store_result(normalized, result)
                 loop.run_in_executor(None, self.cache.store, user_input, result)
@@ -449,7 +447,7 @@ class TickerResolver:
             "suggestion": "Try a known symbol (e.g. BTC, AAPL, GOLD) or a full name (e.g. 'chainlink')."
         }
 
-    async def _resolve_with_gemini(self, user_input: str) -> Dict[str, Any]:
+    async def _resolve_with_llm(self, user_input: str) -> Dict[str, Any]:
         prompt = f"""
 You are a financial ticker resolver. Your job is to identify the asset from natural language.
 User query: "{user_input}"
@@ -466,28 +464,23 @@ Symbol Examples:
 - "Gold price" -> "GOLD"
 """
         try:
-            loop = asyncio.get_running_loop()
-            response = await loop.run_in_executor(
-                None, 
-                lambda: self.client.models.generate_content(
-                    model=self.model_id,
-                    contents=prompt,
-                    config=genai.types.GenerateContentConfig(response_mime_type="application/json")
-                )
-            )
-            data = json.loads(response.text)
+            raw_text = await self.ai_client.generate_text(prompt, json_mode=True)
+            data = parse_json_response(raw_text)
             symbol = data.get("symbol")
             if symbol:
                 return self._build_response_from_key(
-                    symbol.upper(), 
-                    data.get("confidence", "medium"), 
-                    "gemini_llm",
-                    category=data.get("category", "").lower()
+                    symbol.upper(),
+                    data.get("confidence", "medium"),
+                    f"{self.ai_client.provider}_llm",
+                    category=(data.get("category") or "").lower(),
                 )
         except Exception as e:
-            logger.error(f"Gemini resolution error: {e}")
-            
+            logger.error(f"LLM resolution error ({self.ai_client.provider}): {e}")
+
         return self._build_failed_response(user_input)
+
+    async def _resolve_with_gemini(self, user_input: str) -> Dict[str, Any]:
+        return await self._resolve_with_llm(user_input)
 
     def invalidate_cache(self, key: str) -> int:
         """Remove all cache entries for a canonical key. Returns count deleted."""
@@ -515,6 +508,5 @@ _resolver: Optional[TickerResolver] = None
 def get_ticker_resolver() -> TickerResolver:
     global _resolver
     if _resolver is None:
-        api_key = os.getenv("GEMINI_API_KEY")
-        _resolver = TickerResolver(api_key)
+        _resolver = TickerResolver(ai_client=get_ai_client())
     return _resolver
