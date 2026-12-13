@@ -105,6 +105,19 @@ class MarketIntelligence:
         signals = await self.get_search_signals(search_query)
         
         signal_text_parts = []
+        if self.nlp:
+            # Enrich top 3 signals with HF NLP
+            nlp_tasks = []
+            for s in signals[:3]:
+                nlp_tasks.append(self.nlp.get_sentiment(s['body']))
+                nlp_tasks.append(self.nlp.categorize_news(s['title'], ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"]))
+
+            # Execute all tasks concurrently
+            results = await asyncio.gather(*nlp_tasks)
+
+            for i, s in enumerate(signals[:3]):
+                sentiment = results[i * 2]
+                sector = results[i * 2 + 1]
         if self.nlp and signals:
             # Enrich top 3 signals with HF NLP concurrently
             tasks = []
