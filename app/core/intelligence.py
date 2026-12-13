@@ -107,6 +107,18 @@ class MarketIntelligence:
         signal_text_parts = []
         if self.nlp:
             # Enrich top 3 signals with HF NLP
+            # ⚡ Bolt Optimization: Grouping all NLP sentiment and categorization tasks into a single list
+            # to be executed concurrently via asyncio.gather(), reducing I/O bottleneck latency
+            # compared to awaiting each pair sequentially in the loop.
+            nlp_tasks = []
+            for s in signals[:3]:
+                sentiment_task = self.nlp.get_sentiment(s['body'])
+                category_task = self.nlp.categorize_news(s['title'], ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"])
+                nlp_tasks.extend([sentiment_task, category_task])
+                
+            results = await asyncio.gather(*nlp_tasks) if nlp_tasks else []
+
+            for i, s in enumerate(signals[:3]):
             nlp_tasks = []
             for s in signals[:3]:
                 nlp_tasks.append(self.nlp.get_sentiment(s['body']))

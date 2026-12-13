@@ -46,9 +46,12 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     price = df['price']
 
     # EMA
-    df['EMA_20'] = price.ewm(span=20, adjust=False).mean()
+    df['EMA_20'] = df['price'].ewm(span=20, adjust=False).mean()
 
     # RSI (14)
+    delta = df['price'].diff()
+    gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
     delta = price.diff()
 
     # Use vectorized .clip() which is faster than .where() and properly handles NaNs
