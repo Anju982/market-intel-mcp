@@ -81,6 +81,11 @@
 ## 2025-06-23 - Optimize DataFrame lookups and rolling objects in technical indicators
 **Learning:** Re-evaluating `df['price']` repeatedly and re-creating `rolling(window=20)` multiple times inside the technical indicators calculation causes redundant dataframe lookups and windowing operations, taking ~0.81ms. Using vectorized methods like `.clip()` instead of `.where()` for RSI simplifies logic and improves correctness on the first row while giving a slight speedup.
 **Action:** Extract frequently used columns to local variables (`price = df['price']`). Cache the `rolling()` window object (`rolling_20 = price.rolling(window=20)`) and reuse it for both mean (SMA) and standard deviation (Bollinger Bands). This takes execution to ~0.79ms (a 2.5% performance increase) and fixes a subtle bug on first-row NaN handling for RSI.
+## 2025-06-25 - Asyncio gather over sequential iteration
+
+**Learning:** When multiple async tasks (like `get_sentiment` and `categorize_news` for multiple items) can be executed concurrently without depending on each other, iterating and awaiting them sequentially using `for item in items: await gather(...)` leaves significant performance on the table. In `app/core/intelligence.py`, fetching NLP tags for 3 news signals sequentially was bottlenecking the resolution pipeline.
+
+**Action:** Accumulate all independent tasks into a single flat list and use a single `await asyncio.gather(*tasks)` to execute everything simultaneously, minimizing total latency overhead.
 ## 2025-06-25 - [Asyncio Gather for Concurrent NLP Tasks]
 **Learning:** In `MarketIntelligence.synthesize_market_view`, multiple sequential loops calling `await asyncio.gather` internally (for sentiment and categorization of individual signals) created a bottleneck.
 **Action:** Always batch all independent awaitables for a given sequence into a single list and execute them concurrently via a single `asyncio.gather(*tasks)` to maximize throughput and minimize latency.
