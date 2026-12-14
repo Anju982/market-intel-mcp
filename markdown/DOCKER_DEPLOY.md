@@ -14,8 +14,11 @@ First, create your local environment file by copying the template:
 cp .env.example .env
 ```
 Open `.env` and fill in your API keys:
+- `AI_PROVIDER`: `ollama` (default) or `gemini`.
+- `OLLAMA_API_KEY`: Your Ollama Cloud API key (from https://ollama.com/settings/keys).
+- `GEMINI_API_KEY`: Optional Google Gemini API key (if selecting `gemini`).
+- `HUGGINGFACE_TOKEN`: Your Hugging Face token.
 - `FinHubAPI`: Your Finnhub token.
-- `GEMINI_API_KEY`: Your Google Gemini API key.
 - `TELEGRAM_BOT_TOKEN`: Your Telegram bot token from @BotFather.
 
 ### 2. Build and Start

@@ -42,6 +42,7 @@ dividends - Historical dividend payout history
 sentiment - Analyst ratings & news consensus
 movers - Top gainers, losers, or most active
 aliases - Show all supported asset aliases
+provider - View or switch AI provider and Ollama Cloud models
 help - Show all available commands
 ```
 
