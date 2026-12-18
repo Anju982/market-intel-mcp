@@ -8,6 +8,7 @@ def verify_kaleido():
     print("Verifying Kaleido installation...")
     try:
         import kaleido
+
         version = getattr(kaleido, "__version__", "unknown")
         print(f"Kaleido version: {version}")
     except ImportError:
@@ -16,6 +17,7 @@ def verify_kaleido():
 
     try:
         import plotly
+
         print(f"Plotly version: {plotly.__version__}")
     except ImportError:
         print("Error: Plotly not installed.")
@@ -39,8 +41,11 @@ def verify_kaleido():
         print("\nPossible solutions:")
         print("1. Run: pip install kaleido==1.2.0")
         print("2. Run: plotly_get_chrome")
-        print("3. Ensure system libraries are installed: sudo apt-get install -y libnss3 libatk-bridge2.0-0 libcups2 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpangocairo-1.0-0 libxshmfence1 libx11-xcb1 xvfb")
+        print(
+            "3. Ensure system libraries are installed: sudo apt-get install -y libnss3 libatk-bridge2.0-0 libcups2 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpangocairo-1.0-0 libxshmfence1 libx11-xcb1 xvfb"
+        )
         sys.exit(1)
+
 
 if __name__ == "__main__":
     verify_kaleido()

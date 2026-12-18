@@ -6,6 +6,7 @@ import yfinance as yf
 
 logger = logging.getLogger(__name__)
 
+
 def get_ticker_info(symbol: str) -> dict[str, Any]:
     """
     Fetches comprehensive info for a ticker using fast_info.
@@ -41,6 +42,7 @@ def get_ticker_info(symbol: str) -> dict[str, Any]:
         logger.error(f"Error fetching ticker info for {symbol}: {e}")
         return {}
 
+
 def get_ticker_news(symbol: str, limit: int = 5) -> list[dict[str, Any]]:
     """
     Fetches latest news for a ticker.
@@ -51,6 +53,7 @@ def get_ticker_news(symbol: str, limit: int = 5) -> list[dict[str, Any]]:
     except Exception as e:
         logger.error(f"Error fetching news for {symbol}: {e}")
         return []
+
 
 def get_ticker_calendar(symbol: str) -> dict[str, Any]:
     """
@@ -63,6 +66,7 @@ def get_ticker_calendar(symbol: str) -> dict[str, Any]:
         logger.error(f"Error fetching calendar for {symbol}: {e}")
         return {}
 
+
 def get_ticker_dividends(symbol: str, limit: int = 5) -> pd.Series:
     """
     Fetches historical dividends for a ticker.
@@ -73,6 +77,7 @@ def get_ticker_dividends(symbol: str, limit: int = 5) -> pd.Series:
     except Exception as e:
         logger.error(f"Error fetching dividends for {symbol}: {e}")
         return pd.Series()
+
 
 def get_ticker_sentiment(symbol: str) -> pd.Series | None:
     """
@@ -88,6 +93,7 @@ def get_ticker_sentiment(symbol: str) -> pd.Series | None:
         logger.error(f"Error fetching sentiment for {symbol}: {e}")
         return None
 
+
 def get_top_movers(screener_type: str = "gainers", limit: int = 10) -> list[dict[str, Any]]:
     """
     Fetches top movers using yfinance Screener.
@@ -95,6 +101,7 @@ def get_top_movers(screener_type: str = "gainers", limit: int = 10) -> list[dict
     """
     try:
         from yfinance import Screener
+
         s = Screener()
         s.set_predefined_body(screener_type)
         quotes = s.response.get("quotes", [])

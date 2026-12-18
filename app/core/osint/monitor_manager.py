@@ -10,10 +10,12 @@ from app.internal.news_store import NewsStore
 
 logger = logging.getLogger(__name__)
 
+
 class MonitorManager:
     """
     Orchestrates the OSINT monitors and handles Lazy-Fetch caching logic.
     """
+
     def __init__(self, news_store: NewsStore):
         self.news_store = news_store
         self.twitter = TwitterMonitor()
@@ -63,11 +65,7 @@ class MonitorManager:
         acled_sa_task = self.global_mon.fetch_acled_signals("South Asia")
 
         all_new_signals_lists = await asyncio.gather(
-            twitter_signals_task,
-            pizza_signals_task,
-            gdelt_signals_task,
-            acled_me_task,
-            acled_sa_task
+            twitter_signals_task, pizza_signals_task, gdelt_signals_task, acled_me_task, acled_sa_task
         )
 
         new_signals = []
@@ -108,7 +106,10 @@ class MonitorManager:
         return composite
 
     def _map_score_to_level(self, score: int) -> str:
-        if score <= 39: return "Green"
-        if score <= 64: return "Yellow"
-        if score <= 84: return "Red"
+        if score <= 39:
+            return "Green"
+        if score <= 64:
+            return "Yellow"
+        if score <= 84:
+            return "Red"
         return "Black"

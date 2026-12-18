@@ -58,6 +58,7 @@ class MarketIntelligence:
     async def get_search_signals(self, query: str, max_results: int = 5) -> list[dict]:
         """Fetch raw search signals from DuckDuckGo."""
         try:
+
             def _search():
                 with DDGS() as ddgs:
                     return list(ddgs.text(query, max_results=max_results))
@@ -73,6 +74,7 @@ class MarketIntelligence:
         if not self.finhub_api_key:
             return []
         from app.core.news import fetch_symbol_news_async
+
         return await fetch_symbol_news_async(symbol, self.finhub_api_key)
 
     async def search_news_ddg(self, symbol: str, category: str) -> list[dict]:
@@ -141,7 +143,7 @@ class MarketIntelligence:
         SYMBOL: {symbol}
         CATEGORY: {category}
         CURRENT METRICS: {current_metrics}
-        HISTORICAL SNAPSHOT: {historical_data[:10] if historical_data else 'N/A'}
+        HISTORICAL SNAPSHOT: {historical_data[:10] if historical_data else "N/A"}
 
         RAW SEARCH SIGNALS:
         {signal_text}

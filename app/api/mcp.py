@@ -33,7 +33,7 @@ def verify_mcp_auth(request: Request) -> None:
 
     auth_header = request.headers.get("Authorization", "")
     prefix = "Bearer "
-    provided = auth_header[len(prefix):].strip() if auth_header.startswith(prefix) else ""
+    provided = auth_header[len(prefix) :].strip() if auth_header.startswith(prefix) else ""
     if not provided or not hmac.compare_digest(provided, expected_token):
         raise HTTPException(status_code=401, detail="Invalid or missing MCP bearer token")
 

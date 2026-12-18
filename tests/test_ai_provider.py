@@ -152,9 +152,7 @@ class TestAIProvider(unittest.IsolatedAsyncioTestCase):
         client = AIClient(provider="ollama", ollama_api_key="secret-ollama-key")
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
-        mock_response.json.return_value = {
-            "models": [{"name": "gpt-oss:120b"}, {"name": "qwen3-vl:235b-cloud"}]
-        }
+        mock_response.json.return_value = {"models": [{"name": "gpt-oss:120b"}, {"name": "qwen3-vl:235b-cloud"}]}
 
         mock_http = AsyncMock()
         mock_http.get.return_value = mock_response

@@ -35,9 +35,7 @@ class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(init_res["result"]["serverInfo"]["name"], "market-tracker-mcp")
         self.assertIn("tools", init_res["result"]["capabilities"])
 
-        notif_res = await handle_mcp_message(
-            {"jsonrpc": "2.0", "method": "notifications/initialized"}
-        )
+        notif_res = await handle_mcp_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.assertIsNone(notif_res)
 
         ping_res = await handle_mcp_message({"jsonrpc": "2.0", "id": 2, "method": "ping"})
@@ -63,9 +61,12 @@ class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        with patch("app.mcp.tools.get_ticker_resolver", return_value=fake_resolver), patch(
-            "app.mcp.tools.yf_core.get_ticker_info",
-            return_value={"last_price": 2650.5, "previous_close": 2630.0, "currency": "USD"},
+        with (
+            patch("app.mcp.tools.get_ticker_resolver", return_value=fake_resolver),
+            patch(
+                "app.mcp.tools.yf_core.get_ticker_info",
+                return_value={"last_price": 2650.5, "previous_close": 2630.0, "currency": "USD"},
+            ),
         ):
             res = await handle_mcp_message(
                 {
@@ -85,8 +86,9 @@ class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
             {"date": f"2026-01-{i + 1:02d}", "open": 100 + i, "high": 102 + i, "low": 99 + i, "price": 100 + i}
             for i in range(25)
         ]
-        with patch("app.mcp.tools.get_ticker_resolver", return_value=fake_resolver), patch(
-            "app.mcp.tools.get_historical_prices", return_value=fake_hist
+        with (
+            patch("app.mcp.tools.get_ticker_resolver", return_value=fake_resolver),
+            patch("app.mcp.tools.get_historical_prices", return_value=fake_hist),
         ):
             tech_res = await handle_mcp_message(
                 {
@@ -124,10 +126,11 @@ class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
         fake_intel = MagicMock()
         fake_intel.get_search_signals = AsyncMock(return_value=[{"title": "Gold rallies", "body": "Strong demand"}])
 
-        with patch("app.mcp.tools.get_ticker_resolver", return_value=fake_resolver), patch(
-            "app.mcp.tools.get_historical_prices", return_value=fake_hist
-        ), patch("app.mcp.tools.get_vision_agent", return_value=fake_agent), patch(
-            "app.mcp.tools.get_intelligence_engine", return_value=fake_intel
+        with (
+            patch("app.mcp.tools.get_ticker_resolver", return_value=fake_resolver),
+            patch("app.mcp.tools.get_historical_prices", return_value=fake_hist),
+            patch("app.mcp.tools.get_vision_agent", return_value=fake_agent),
+            patch("app.mcp.tools.get_intelligence_engine", return_value=fake_intel),
         ):
             res = await handle_mcp_message(
                 {

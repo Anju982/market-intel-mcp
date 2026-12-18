@@ -13,13 +13,15 @@ logger = logging.getLogger(__name__)
 
 KEYWORDS_PATH = Path(__file__).parent / "keywords.json"
 
+
 class TwitterMonitor:
     """
     Scraper engine for monitoring X/Twitter signals using twikit.
     Includes rate-limit mitigation via jittered requests.
     """
+
     def __init__(self, cookies: str | None = None):
-        self.client = Client('en-US')
+        self.client = Client("en-US")
         self.cookies = cookies or os.getenv("TWITTER_SESSION_COOKIES")
         self.last_run = None
 
@@ -41,7 +43,7 @@ class TwitterMonitor:
         await asyncio.sleep(delay)
 
         try:
-            tweets = await self.client.search_tweet(query, product='Latest')
+            tweets = await self.client.search_tweet(query, product="Latest")
             return tweets[:count]
         except Exception as e:
             logger.error(f"TwitterMonitor: Search failed for '{query}': {e}")
@@ -71,7 +73,11 @@ class TwitterMonitor:
 
                 # Assume created_at is a datetime object or can be treated as one
                 try:
-                    tweet_dt = created_at if isinstance(created_at, datetime) else datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+                    tweet_dt = (
+                        created_at
+                        if isinstance(created_at, datetime)
+                        else datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                    )
                     if tweet_dt.tzinfo is None:
                         tweet_dt = tweet_dt.replace(tzinfo=timezone.utc)
 
@@ -106,7 +112,7 @@ class TwitterMonitor:
                 if isinstance(created_at, str):
                     # Fallback for string format if needed
                     # For now assume it works or handle errors
-                    tweet_dt = datetime.strptime(created_at, '%a %b %d %H:%M:%S %z %Y')
+                    tweet_dt = datetime.strptime(created_at, "%a %b %d %H:%M:%S %z %Y")
                 else:
                     tweet_dt = created_at
 
@@ -114,9 +120,9 @@ class TwitterMonitor:
                     tweet_dt = tweet_dt.replace(tzinfo=timezone.utc)
 
                 age_seconds = (now - tweet_dt).total_seconds()
-                if age_seconds < 1800: # 30 min
+                if age_seconds < 1800:  # 30 min
                     recent.append(t)
-                elif 1800 <= age_seconds < 3600: # 30-60 min
+                elif 1800 <= age_seconds < 3600:  # 30-60 min
                     older.append(t)
             except Exception as e:
                 logger.debug(f"Error parsing tweet date: {e}")
@@ -127,7 +133,7 @@ class TwitterMonitor:
             "keyword": keyword,
             "recent_count": len(recent),
             "velocity_pct": round(velocity, 1),
-            "snippets": [t.text[:120] for t in recent[:3]]
+            "snippets": [t.text[:120] for t in recent[:3]],
         }
 
     async def scan_all_tiers(self) -> list[dict]:
@@ -146,29 +152,32 @@ class TwitterMonitor:
             return []
 
         signals = []
-        all_keywords = (
-            keywords_config.get("tier1_critical", []) +
-            keywords_config.get("tier2_high", [])
-        )
+        all_keywords = keywords_config.get("tier1_critical", []) + keywords_config.get("tier2_high", [])
 
         for kw in all_keywords:
             result = await self.get_keyword_velocity_detailed(kw)
             if result["velocity_pct"] >= 100:
                 tier = "tier1" if kw in keywords_config.get("tier1_critical", []) else "tier2"
-                threat_pts = min(100, int(result["velocity_pct"] / 3)) if tier == "tier1" else min(60, int(result["velocity_pct"] / 5))
+                threat_pts = (
+                    min(100, int(result["velocity_pct"] / 3))
+                    if tier == "tier1"
+                    else min(60, int(result["velocity_pct"] / 5))
+                )
 
-                signals.append({
-                    "id": str(uuid.uuid4()),
-                    "source": "twitter",
-                    "signal_type": "keyword_spike",
-                    "region": "global",
-                    "keywords": [kw],
-                    "velocity_pct": result["velocity_pct"],
-                    "threat_points": threat_pts,
-                    "raw_snippet": "; ".join(result["snippets"]),
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
-                })
+                signals.append(
+                    {
+                        "id": str(uuid.uuid4()),
+                        "source": "twitter",
+                        "signal_type": "keyword_spike",
+                        "region": "global",
+                        "keywords": [kw],
+                        "velocity_pct": result["velocity_pct"],
+                        "threat_points": threat_pts,
+                        "raw_snippet": "; ".join(result["snippets"]),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),
+                    }
+                )
         return signals
 
     async def get_pizza_index_signals(self) -> list[dict]:
@@ -197,21 +206,23 @@ class TwitterMonitor:
         targets = keywords_config.get("pizza_index_targets", {})
         for region, locations in targets.items():
             for location in locations:
-                query = f"near:{location} food delivery late night OR (lights on midnight OR \"working late\")"
+                query = f'near:{location} food delivery late night OR (lights on midnight OR "working late")'
                 result = await self.get_keyword_velocity_detailed(query, sample_size=20)
                 if result["velocity_pct"] >= 150:
-                    signals.append({
-                        "id": str(uuid.uuid4()),
-                        "source": "twitter",
-                        "signal_type": "pizza_index",
-                        "region": region,
-                        "keywords": [location],
-                        "velocity_pct": result["velocity_pct"],
-                        "threat_points": min(80, int(result["velocity_pct"] / 2)),
-                        "raw_snippet": f"Late-night activity spike near {location}: {result['snippets'][0] if result['snippets'] else ''}",
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
-                    })
+                    signals.append(
+                        {
+                            "id": str(uuid.uuid4()),
+                            "source": "twitter",
+                            "signal_type": "pizza_index",
+                            "region": region,
+                            "keywords": [location],
+                            "velocity_pct": result["velocity_pct"],
+                            "threat_points": min(80, int(result["velocity_pct"] / 2)),
+                            "raw_snippet": f"Late-night activity spike near {location}: {result['snippets'][0] if result['snippets'] else ''}",
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),
+                        }
+                    )
         return signals
 
     async def monitor_government_hubs(self, locations: list[dict]) -> list[dict]:
@@ -222,18 +233,21 @@ class TwitterMonitor:
         for loc in locations:
             name = loc.get("name")
             coords = loc.get("coords")
-            if not coords: continue
+            if not coords:
+                continue
 
             # Search for "pizza" or "delivery" near coordinates in the last 24 hours
-            since_date = (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d')
+            since_date = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
             query = f"(pizza OR delivery) geocode:{coords[0]},{coords[1]},5km since:{since_date}"
             tweets = await self.search_with_jitter(query, count=5)
 
             if tweets:
-                results.append({
-                    "location": name,
-                    "signal": "Unusual late-night food activity detected" if len(tweets) > 2 else "Normal activity",
-                    "tweet_count": len(tweets),
-                    "timestamp": datetime.now(timezone.utc).isoformat()
-                })
+                results.append(
+                    {
+                        "location": name,
+                        "signal": "Unusual late-night food activity detected" if len(tweets) > 2 else "Normal activity",
+                        "tweet_count": len(tweets),
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
         return results

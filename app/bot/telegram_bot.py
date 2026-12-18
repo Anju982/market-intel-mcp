@@ -22,6 +22,7 @@ from app.core.websocket_manager import WebSocketManager
 
 logger = logging.getLogger(__name__)
 
+
 # ── Helpers ────────────────────────────────────────────────────────────────
 async def register_subscriber(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Helper to record the chat_id for flash alerts."""
@@ -30,10 +31,14 @@ async def register_subscriber(update: Update, context: ContextTypes.DEFAULT_TYPE
     if news_store:
         news_store.add_subscriber(chat_id)
 
+
 def get_sentiment_emoji(label: str, score: float) -> str:
-    if label == 'positive' and score > 0.7: return "🟢"
-    if label == 'negative' and score > 0.7: return "🔴"
+    if label == "positive" and score > 0.7:
+        return "🟢"
+    if label == "negative" and score > 0.7:
+        return "🔴"
     return "⚖️"
+
 
 def format_enriched_article(a: dict) -> str:
     title = html.escape(a.get("title", "No title"))
@@ -49,6 +54,7 @@ def format_enriched_article(a: dict) -> str:
 
     return f"• <a href='{url}'>{title}</a> {enrichment}\n  <i>{pub}</i>\n\n"
 
+
 def format_intelligence(raw_text: str) -> str:
     """Parses [MARKER] identifiers and returns themed HTML."""
     sections = {
@@ -56,7 +62,7 @@ def format_intelligence(raw_text: str) -> str:
         "[DYNAMICS]": ("📊", "MARKET DYNAMICS"),
         "[TECHNICAL]": ("📉", "TECHNICAL BREAKDOWN"),
         "[MACRO]": ("🌍", "GEOPOLITICAL & MACRO"),
-        "[VERDICT]": ("💡", "ANALYST VERDICT")
+        "[VERDICT]": ("💡", "ANALYST VERDICT"),
     }
 
     text = html.escape(raw_text)
@@ -64,8 +70,9 @@ def format_intelligence(raw_text: str) -> str:
         header = f"\n{emoji} <b>{title}</b>\n"
         text = text.replace(marker, header)
 
-    text = re.sub(r'</b>\s*-&gt;\s*', '</b>', text)
+    text = re.sub(r"</b>\s*-&gt;\s*", "</b>", text)
     return text.strip()
+
 
 def format_vision_analysis(analysis: dict) -> str:
     """Formats the Vision Agent's JSON output for Telegram."""
@@ -96,10 +103,12 @@ def format_vision_analysis(analysis: dict) -> str:
     )
     return msg
 
+
 # ── Telegram Bot Handlers ──────────────────────────────────────────────────
 async def hello_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user.first_name
     await update.effective_message.reply_text(f"Hello {user}! Integriti Market Bot is synced with FastAPI.")
+
 
 async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
@@ -112,6 +121,7 @@ async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         news_store = context.application.bot_data.get("news_store")
         from app.core.osint.monitor_manager import MonitorManager
+
         manager = MonitorManager(news_store)
 
         # Get data (Lazy-Fetch)
@@ -143,6 +153,7 @@ async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"Monitor error: {e}")
         await update.effective_message.reply_text(f"Monitor error: {e!s}")
 
+
 async def world_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Full global situational awareness digest."""
     await register_subscriber(update, context)
@@ -151,6 +162,7 @@ async def world_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         news_store = context.application.bot_data.get("news_store")
         from app.core.osint.monitor_manager import MonitorManager
+
         manager = MonitorManager(news_store)
 
         # Force refresh for /world
@@ -184,6 +196,7 @@ async def world_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.error(f"World Monitor error: {e}")
         await update.effective_message.reply_text(f"Digest error: {e!s}")
 
+
 async def flash_alert_watchdog(context: ContextTypes.DEFAULT_TYPE):
     """
     Background job: checks for threat escalation and pushes alerts.
@@ -194,6 +207,7 @@ async def flash_alert_watchdog(context: ContextTypes.DEFAULT_TYPE):
         return
 
     from app.core.osint.monitor_manager import MonitorManager
+
     manager = MonitorManager(news_store)
 
     # We'll store the previous level in bot_data
@@ -206,12 +220,14 @@ async def flash_alert_watchdog(context: ContextTypes.DEFAULT_TYPE):
         current_score = osint_data.get("threat_score", 0)
 
         # 2. Check for escalation: GREEN/YELLOW -> RED/BLACK
-        escalated = (previous_level in ("GREEN", "YELLOW") and current_level in ("RED", "BLACK"))
+        escalated = previous_level in ("GREEN", "YELLOW") and current_level in ("RED", "BLACK")
 
         if escalated:
             threat_emoji = {"RED": "🔴", "BLACK": "⚫"}.get(current_level, "🚨")
 
-            top_signals = sorted(osint_data.get("signals", []), key=lambda x: x.get("threat_points", 0), reverse=True)[:3]
+            top_signals = sorted(osint_data.get("signals", []), key=lambda x: x.get("threat_points", 0), reverse=True)[
+                :3
+            ]
             signals_list = "\n".join([f"• {s.get('raw_snippet', '')[:80]}..." for s in top_signals])
 
             msg = (
@@ -224,7 +240,7 @@ async def flash_alert_watchdog(context: ContextTypes.DEFAULT_TYPE):
             subscribers = news_store.get_subscribers()
             for chat_id in subscribers:
                 try:
-                    await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode='HTML')
+                    await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode="HTML")
                 except Exception as e:
                     logger.warning(f"Failed to send flash alert to {chat_id}: {e}")
 
@@ -233,6 +249,7 @@ async def flash_alert_watchdog(context: ContextTypes.DEFAULT_TYPE):
 
     except Exception as e:
         logger.error(f"Flash Watchdog error: {e}")
+
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await register_subscriber(update, context)
@@ -298,9 +315,7 @@ async def provider_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
             names = [m.get("name", "") for m in models if m.get("name")][:30]
             lines = "\n".join(f"• <code>{html.escape(n)}</code>" for n in names)
-            await update.effective_message.reply_html(
-                f"☁️ <b>OLLAMA CLOUD MODELS</b> ({len(models)} total)\n{lines}"
-            )
+            await update.effective_message.reply_html(f"☁️ <b>OLLAMA CLOUD MODELS</b> ({len(models)} total)\n{lines}")
         except Exception as e:
             await update.effective_message.reply_text(f"Failed to list Ollama Cloud models: {e!s}")
         return
@@ -318,8 +333,10 @@ async def provider_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except ValueError as e:
         await update.effective_message.reply_text(str(e))
 
+
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await start_command(update, context)
+
 
 async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
@@ -338,7 +355,9 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     finnhub_ticker = resolution.get("fh") or actual_symbol
 
     if resolution["matched_via"] in ["inferred", "fuzzy"]:
-        await update.effective_message.reply_html(f"🔍 Interpreting '{context.args[0]}' as <b>{resolution['key']}</b> ({actual_symbol})")
+        await update.effective_message.reply_html(
+            f"🔍 Interpreting '{context.args[0]}' as <b>{resolution['key']}</b> ({actual_symbol})"
+        )
 
     price = None
     source = None
@@ -381,6 +400,7 @@ async def price_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         await update.effective_message.reply_text(f"❓ Could not fetch price for {actual_symbol}.")
 
+
 async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     symbol = None
     display_name = "GLOBAL MARKET"
@@ -413,11 +433,10 @@ async def news_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = None
     if len(articles) > 5:
         cb_data = f"more_news:{symbol or 'GLOBAL'}"
-        keyboard = InlineKeyboardMarkup([[
-            InlineKeyboardButton("📰 Show 10 More", callback_data=cb_data)
-        ]])
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("📰 Show 10 More", callback_data=cb_data)]])
 
     await update.effective_message.reply_html(msg, disable_web_page_preview=True, reply_markup=keyboard)
+
 
 async def news_more_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -440,11 +459,9 @@ async def news_more_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         msg += format_enriched_article(a)
 
     await context.bot.send_message(
-        chat_id=update.effective_chat.id,
-        text=msg,
-        parse_mode='HTML',
-        disable_web_page_preview=True
+        chat_id=update.effective_chat.id, text=msg, parse_mode="HTML", disable_web_page_preview=True
     )
+
 
 async def mood_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
@@ -489,6 +506,7 @@ async def mood_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"• Top Signal: <i>{html.escape(top_signal)}</i>\n"
     )
     await update.effective_message.reply_html(msg, disable_web_page_preview=True)
+
 
 async def sentiment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
@@ -537,6 +555,7 @@ async def sentiment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.effective_message.reply_text(f"Sentiment error: {e!s}")
 
+
 async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.effective_message.reply_text("Usage: /intel <symbol>")
@@ -567,16 +586,21 @@ async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         engine = get_intelligence_engine()
         price_store = context.application.bot_data.get("price_store")
         current_metrics = price_store.get_symbol(actual_symbol) or {}
-        category = next((cat for cat, syms in CATEGORIES.items() if actual_symbol.upper() in [s.upper() for s in syms]), "General")
+        category = next(
+            (cat for cat, syms in CATEGORIES.items() if actual_symbol.upper() in [s.upper() for s in syms]), "General"
+        )
 
         now = datetime.now()
         loop = asyncio.get_running_loop()
-        historical_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=7), now)
+        historical_data = await loop.run_in_executor(
+            None, get_historical_prices, yahoo_ticker, now - timedelta(days=7), now
+        )
 
         analysis = await engine.synthesize_market_view(actual_symbol, category, current_metrics, historical_data)
         await update.effective_message.reply_html(f"{header}{format_intelligence(analysis)}")
     except Exception as e:
         await update.effective_message.reply_text(f"Error: {e!s}")
+
 
 async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
@@ -598,7 +622,7 @@ async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         hist_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=30), now)
 
         df = pd.DataFrame(hist_data)
-        df['date'] = pd.to_datetime(df['date'])
+        df["date"] = pd.to_datetime(df["date"])
         df = technical.calculate_indicators(df)
         ind = technical.get_latest_indicators(df)
 
@@ -609,6 +633,7 @@ async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_html(msg)
     except Exception as e:
         await update.effective_message.reply_text(f"Error: {e!s}")
+
 
 async def vision_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
@@ -633,21 +658,25 @@ async def vision_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         hist_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=90), now)
 
         df = pd.DataFrame(hist_data)
-        df['date'] = pd.to_datetime(df['date'])
+        df["date"] = pd.to_datetime(df["date"])
 
-        _, analysis, image_path = await vision_agent.process_ticker_with_data(actual_symbol, df, ["SMA 20", "Bollinger Bands", "RSI 14"])
+        _, analysis, image_path = await vision_agent.process_ticker_with_data(
+            actual_symbol, df, ["SMA 20", "Bollinger Bands", "RSI 14"]
+        )
 
         if image_path and os.path.exists(image_path):
-            with open(image_path, 'rb') as photo:
+            with open(image_path, "rb") as photo:
                 themed = format_vision_analysis(analysis)
                 caption = f"<b>🧠 AI VISION: {actual_symbol}</b>\n\n{themed}"
-                if len(caption) > 1024: caption = caption[:1021] + "..."
-                await update.effective_message.reply_photo(photo=photo, caption=caption, parse_mode='HTML')
+                if len(caption) > 1024:
+                    caption = caption[:1021] + "..."
+                await update.effective_message.reply_photo(photo=photo, caption=caption, parse_mode="HTML")
             os.remove(image_path)
         else:
             await update.effective_message.reply_html(format_vision_analysis(analysis))
     except Exception as e:
         await update.effective_message.reply_text(f"Vision error: {e!s}")
+
 
 async def chart_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
@@ -672,17 +701,20 @@ async def chart_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         hist_data = await loop.run_in_executor(None, get_historical_prices, yahoo_ticker, now - timedelta(days=90), now)
 
         df = pd.DataFrame(hist_data)
-        df['date'] = pd.to_datetime(df['date'])
+        df["date"] = pd.to_datetime(df["date"])
         df = technical.calculate_indicators(df)
 
         image_path = await vision_agent.generate_chart_image(actual_symbol, df, ["SMA 20", "Bollinger Bands", "RSI 14"])
 
         if image_path and os.path.exists(image_path):
-            with open(image_path, 'rb') as photo:
-                await update.effective_message.reply_photo(photo=photo, caption=f"📊 <b>CHART: {actual_symbol}</b>", parse_mode='HTML')
+            with open(image_path, "rb") as photo:
+                await update.effective_message.reply_photo(
+                    photo=photo, caption=f"📊 <b>CHART: {actual_symbol}</b>", parse_mode="HTML"
+                )
             os.remove(image_path)
     except Exception as e:
         await update.effective_message.reply_text(f"Chart error: {e!s}")
+
 
 async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 2:
@@ -709,6 +741,7 @@ async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.effective_message.reply_text(f"Chat error: {e!s}")
 
+
 async def resolve_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.effective_message.reply_text("Usage: /resolve <query>")
@@ -720,8 +753,10 @@ async def resolve_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = f"<b>🔍 RESOLUTION:</b>\n• Key: <code>{res['key']}</code>\n• Display: <code>{res['display']}</code>\n• Yahoo: <code>{res['yf']}</code>\n• Method: <code>{res['matched_via']}</code>"
     await update.effective_message.reply_html(msg)
 
+
 async def aliases_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(get_cached_aliases_display(), parse_mode="Markdown")
+
 
 async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
@@ -729,7 +764,8 @@ async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     resolver = get_ticker_resolver()
     res = await resolver.resolve(context.args[0])
-    if not res["key"]: return
+    if not res["key"]:
+        return
 
     try:
         loop = asyncio.get_running_loop()
@@ -742,13 +778,15 @@ async def calendar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.effective_message.reply_text(f"Error: {e!s}")
 
+
 async def dividends_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.effective_message.reply_text("Usage: /dividends <symbol>")
         return
     resolver = get_ticker_resolver()
     res = await resolver.resolve(context.args[0])
-    if not res["key"]: return
+    if not res["key"]:
+        return
 
     try:
         loop = asyncio.get_running_loop()
@@ -762,6 +800,7 @@ async def dividends_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_html(msg)
     except Exception as e:
         await update.effective_message.reply_text(f"Error: {e!s}")
+
 
 async def movers_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     m_type = context.args[0] if context.args else "gainers"

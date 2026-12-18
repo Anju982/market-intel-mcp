@@ -44,9 +44,7 @@ async def list_ai_models():
     try:
         models = await ai_client.list_ollama_models()
     except Exception as e:
-        raise HTTPException(
-            status_code=502, detail=f"Failed to fetch Ollama Cloud models: {e!s}"
-        ) from e
+        raise HTTPException(status_code=502, detail=f"Failed to fetch Ollama Cloud models: {e!s}") from e
     return {
         "provider": ai_client.provider,
         "models": [m.get("name") for m in models if m.get("name")],

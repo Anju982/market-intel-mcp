@@ -218,11 +218,13 @@ async def call_mcp_tool(
             elif info:
                 info["source"] = "yfinance"
 
-            return _json_result({
-                "query": args.get("query"),
-                "resolution": res,
-                "quote": info or {},
-            }), False
+            return _json_result(
+                {
+                    "query": args.get("query"),
+                    "resolution": res,
+                    "quote": info or {},
+                }
+            ), False
 
         if name == "get_market_news":
             query = args.get("query")
@@ -235,39 +237,47 @@ async def call_mcp_tool(
 
             try:
                 from app.core.synergy_provider import get_synergy_provider
+
                 provider = get_synergy_provider()
                 data = await provider.get_synergy_data(symbol=yf_sym, news_store=news_store)
                 articles = (data.get("articles") or [])[:limit]
-                return _json_result({
-                    "symbol": res["display"] if res else "GENERAL_MARKET",
-                    "consensus_score": data.get("consensus_score", 0.0),
-                    "article_count": len(articles),
-                    "articles": articles,
-                }), False
+                return _json_result(
+                    {
+                        "symbol": res["display"] if res else "GENERAL_MARKET",
+                        "consensus_score": data.get("consensus_score", 0.0),
+                        "article_count": len(articles),
+                        "articles": articles,
+                    }
+                ), False
             except ValueError as nlp_err:
                 # Graceful fallback when HUGGINGFACE_TOKEN is not configured
                 loop = asyncio.get_running_loop()
                 target = yf_sym or "SPY"
                 raw = await loop.run_in_executor(None, yf_core.get_ticker_news, target, limit)
-                return _json_result({
-                    "symbol": res["display"] if res else "GENERAL_MARKET",
-                    "warning": str(nlp_err),
-                    "article_count": len(raw),
-                    "articles": raw,
-                }), False
+                return _json_result(
+                    {
+                        "symbol": res["display"] if res else "GENERAL_MARKET",
+                        "warning": str(nlp_err),
+                        "article_count": len(raw),
+                        "articles": raw,
+                    }
+                ), False
 
         if name == "get_market_mood":
             res = await _resolve_or_raise(args.get("query", ""))
             from app.core.synergy_provider import get_synergy_provider
+
             provider = get_synergy_provider()
             data = await provider.get_synergy_data(symbol=res["yf"], news_store=news_store)
-            return _json_result({
-                "symbol": res["display"],
-                "yf": res["yf"],
-                "consensus_score": data.get("consensus_score", 0.0),
-                "technical": data.get("technical", {}),
-                "top_articles": (data.get("articles") or [])[:5],
-            }), False
+            return _json_result(
+                {
+                    "symbol": res["display"],
+                    "yf": res["yf"],
+                    "consensus_score": data.get("consensus_score", 0.0),
+                    "technical": data.get("technical", {}),
+                    "top_articles": (data.get("articles") or [])[:5],
+                }
+            ), False
 
         if name == "get_technical_analysis":
             res = await _resolve_or_raise(args.get("query", ""))
@@ -289,14 +299,16 @@ async def call_mcp_tool(
             first_price = float(df["price"].iloc[0])
             period_change_pct = ((latest_price - first_price) / first_price) * 100 if first_price else 0.0
 
-            return _json_result({
-                "symbol": res["display"],
-                "yf": res["yf"],
-                "range": range_key,
-                "latest_price": latest_price,
-                "period_change_pct": round(period_change_pct, 2),
-                "indicators": indicators,
-            }), False
+            return _json_result(
+                {
+                    "symbol": res["display"],
+                    "yf": res["yf"],
+                    "range": range_key,
+                    "latest_price": latest_price,
+                    "period_change_pct": round(period_change_pct, 2),
+                    "indicators": indicators,
+                }
+            ), False
 
         if name == "get_market_intelligence":
             res = await _resolve_or_raise(args.get("query", ""))
@@ -306,19 +318,19 @@ async def call_mcp_tool(
 
             now = datetime.now()
             loop = asyncio.get_running_loop()
-            hist = await loop.run_in_executor(
-                None, get_historical_prices, res["yf"], now - timedelta(days=7), now
-            )
+            hist = await loop.run_in_executor(None, get_historical_prices, res["yf"], now - timedelta(days=7), now)
 
             engine = get_intelligence_engine()
             report = await engine.synthesize_market_view(display, category, current_metrics, hist)
-            return _json_result({
-                "symbol": display,
-                "category": category,
-                "ai_provider": engine.ai_client.provider,
-                "ai_model": engine.ai_client.active_model,
-                "report": report,
-            }), False
+            return _json_result(
+                {
+                    "symbol": display,
+                    "category": category,
+                    "ai_provider": engine.ai_client.provider,
+                    "ai_model": engine.ai_client.active_model,
+                    "report": report,
+                }
+            ), False
 
         if name == "get_osint_threat_assessment":
             from app.core.osint.monitor_manager import MonitorManager
@@ -326,9 +338,7 @@ async def call_mcp_tool(
 
             store = news_store or NewsStore(api_token=os.getenv("FinHubAPI") or "")
             manager = MonitorManager(store)
-            osint_data = await manager.get_latest_monitor_data(
-                force_refresh=bool(args.get("refresh", False))
-            )
+            osint_data = await manager.get_latest_monitor_data(force_refresh=bool(args.get("refresh", False)))
 
             ai_brief = None
             if args.get("include_ai_brief", True):
@@ -336,18 +346,20 @@ async def call_mcp_tool(
                 if engine.is_configured():
                     ai_brief = await engine.synthesize_geopolitical_threat(osint_data)
 
-            return _json_result({
-                "threat_level": osint_data.get("threat_level"),
-                "threat_score": osint_data.get("threat_score"),
-                "signal_count": len(osint_data.get("signals", [])),
-                "top_signals": sorted(
-                    osint_data.get("signals", []),
-                    key=lambda x: x.get("threat_points", 0),
-                    reverse=True,
-                )[:10],
-                "ai_brief": ai_brief,
-                "last_updated": osint_data.get("last_updated"),
-            }), False
+            return _json_result(
+                {
+                    "threat_level": osint_data.get("threat_level"),
+                    "threat_score": osint_data.get("threat_score"),
+                    "signal_count": len(osint_data.get("signals", [])),
+                    "top_signals": sorted(
+                        osint_data.get("signals", []),
+                        key=lambda x: x.get("threat_points", 0),
+                        reverse=True,
+                    )[:10],
+                    "ai_brief": ai_brief,
+                    "last_updated": osint_data.get("last_updated"),
+                }
+            ), False
 
         if name == "generate_chart_and_vision":
             res = await _resolve_or_raise(args.get("query", ""))

@@ -5,6 +5,7 @@ from huggingface_hub import AsyncInferenceClient
 
 logger = logging.getLogger(__name__)
 
+
 class NLPService:
     def __init__(self, token: str | None = None):
         self.token = token or os.getenv("HUGGINGFACE_TOKEN")
@@ -51,9 +52,7 @@ class NLPService:
             return "General"
         try:
             results = await self.client.zero_shot_classification(
-                text,
-                candidate_labels=candidate_labels,
-                model=self.zero_shot
+                text, candidate_labels=candidate_labels, model=self.zero_shot
             )
             if results:
                 # Results are sorted by score descending
@@ -72,9 +71,7 @@ class NLPService:
         try:
             # Using zero-shot classification to check if context supports the rumor
             results = await self.client.zero_shot_classification(
-                prompt,
-                candidate_labels=["supported", "refuted", "unverified"],
-                model=self.zero_shot
+                prompt, candidate_labels=["supported", "refuted", "unverified"], model=self.zero_shot
             )
             if results:
                 return {"label": results[0].label, "score": results[0].score}

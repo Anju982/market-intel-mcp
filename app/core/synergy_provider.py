@@ -13,13 +13,8 @@ from app.core.nlp_service import NLPService
 
 logger = logging.getLogger(__name__)
 
-FH_TICKER_MAP = {
-    "GC=F": "XAU",
-    "SI=F": "XAG",
-    "CL=F": "WTI",
-    "BZ=F": "BRENT",
-    "NG=F": "NATGAS"
-}
+FH_TICKER_MAP = {"GC=F": "XAU", "SI=F": "XAG", "CL=F": "WTI", "BZ=F": "BRENT", "NG=F": "NATGAS"}
+
 
 class SynergyDataProvider:
     def __init__(self):
@@ -91,7 +86,7 @@ class SynergyDataProvider:
 
         valid_articles = [a for a in articles if get_article_title(a)]
         if not valid_articles:
-             return {"articles": [], "consensus_score": 0.0, "technical": {}}
+            return {"articles": [], "consensus_score": 0.0, "technical": {}}
 
         # 3. Enrich Top 3 News
         tasks = []
@@ -110,14 +105,14 @@ class SynergyDataProvider:
         for i, a in enumerate(valid_articles):
             title = get_article_title(a) or "No title"
             url = a.get("url") or a.get("link") or a.get("content", {}).get("canonicalUrl", {}).get("url") or "#"
-            pub = a.get("publisher") or a.get("source_name") or a.get("content", {}).get("provider", {}).get("displayName") or "Unknown"
+            pub = (
+                a.get("publisher")
+                or a.get("source_name")
+                or a.get("content", {}).get("provider", {}).get("displayName")
+                or "Unknown"
+            )
 
-            item = {
-                "title": title,
-                "url": url,
-                "publisher": pub,
-                "enriched": False
-            }
+            item = {"title": title, "url": url, "publisher": pub, "enriched": False}
 
             if i < 3 and not isinstance(sentiments[i], Exception):
                 s = sentiments[i]
@@ -130,8 +125,10 @@ class SynergyDataProvider:
                 # Calculate scalar for consensus
                 val = 0.0
                 if isinstance(s, dict):
-                    if s.get("label") == 'positive': val = 1.0 * s.get("score", 0.0)
-                    elif s.get("label") == 'negative': val = -1.0 * s.get("score", 0.0)
+                    if s.get("label") == "positive":
+                        val = 1.0 * s.get("score", 0.0)
+                    elif s.get("label") == "negative":
+                        val = -1.0 * s.get("score", 0.0)
                 scalars.append(val)
 
             enriched_articles.append(item)
@@ -149,7 +146,7 @@ class SynergyDataProvider:
                 tech_data = {
                     "price": latest.get("price"),
                     "sma20": latest.get("SMA_20"),
-                    "bullish": latest.get("price", 0) > latest.get("SMA_20", 0) if latest.get("SMA_20") else False
+                    "bullish": latest.get("price", 0) > latest.get("SMA_20", 0) if latest.get("SMA_20") else False,
                 }
 
         # 5. Final Package
@@ -157,7 +154,7 @@ class SynergyDataProvider:
             "articles": enriched_articles,
             "consensus_score": consensus_score,
             "technical": tech_data,
-            "timestamp": now
+            "timestamp": now,
         }
 
         # 6. Update Cache
@@ -168,8 +165,11 @@ class SynergyDataProvider:
         self.cache[cache_key] = (now, result)
         return result
 
+
 # Singleton
 _provider = None
+
+
 def get_synergy_provider():
     global _provider
     if _provider is None:

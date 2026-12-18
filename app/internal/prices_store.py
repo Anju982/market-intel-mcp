@@ -6,11 +6,13 @@ from app.config.config import SYMBOL_MAP
 
 logger = logging.getLogger(__name__)
 
+
 class PricesStore:
     """
     In-memory store for the latest market prices and changes.
     Optimized for asyncio (no threading locks required if updated in event loop).
     """
+
     def __init__(self):
         self.data: dict[str, dict[str, Any]] = {}
 

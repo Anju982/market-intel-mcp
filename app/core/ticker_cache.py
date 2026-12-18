@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 try:
     import chromadb
     from chromadb.utils import embedding_functions
+
     CHROMADB_AVAILABLE = True
 except ImportError:
     logger.warning("chromadb not installed. Vector cache will be disabled.")
@@ -50,9 +51,7 @@ class TickerCache:
             self.client = chromadb.PersistentClient(path=persist_dir)
             self.emb_fn = embedding_functions.DefaultEmbeddingFunction()
             self.collection = self.client.get_or_create_collection(
-                name="ticker_resolutions",
-                embedding_function=self.emb_fn,
-                metadata={"hnsw:space": "cosine"}
+                name="ticker_resolutions", embedding_function=self.emb_fn, metadata={"hnsw:space": "cosine"}
             )
             logger.info(f"TickerCache initialized at {persist_dir}")
         except Exception as e:
@@ -60,7 +59,7 @@ class TickerCache:
             self.collection = None
 
     def __del__(self):
-        if hasattr(self, 'executor'):
+        if hasattr(self, "executor"):
             self.executor.shutdown(wait=False)
 
     def get_l1(self, query: str) -> dict[str, Any] | None:
@@ -89,9 +88,7 @@ class TickerCache:
         try:
             with self.db_lock:
                 results = self.collection.query(
-                    query_texts=[clean_query],
-                    n_results=1,
-                    include=["metadatas", "distances"]
+                    query_texts=[clean_query], n_results=1, include=["metadatas", "distances"]
                 )
 
             if not results["ids"] or not results["ids"][0]:
@@ -108,7 +105,7 @@ class TickerCache:
                     "yf": metadata.get("yf"),
                     "fh": metadata.get("fh"),
                     "confidence": metadata.get("confidence"),
-                    "matched_via": "vector_cache"
+                    "matched_via": "vector_cache",
                 }
 
                 # Promote to L1
@@ -161,16 +158,12 @@ class TickerCache:
             "fh": str(resolution.get("fh", "")),
             "confidence": str(resolution.get("confidence", "")),
             "matched_via": str(resolution.get("matched_via", "")),
-            "stored_at": datetime.now().isoformat()
+            "stored_at": datetime.now().isoformat(),
         }
 
         try:
             with self.db_lock:
-                self.collection.upsert(
-                    ids=[doc_id],
-                    documents=[clean_query],
-                    metadatas=[metadata]
-                )
+                self.collection.upsert(ids=[doc_id], documents=[clean_query], metadatas=[metadata])
         except Exception as e:
             logger.error(f"ChromaDB store error for '{clean_query}': {e}")
 
@@ -206,7 +199,7 @@ class TickerCache:
         stats_dict = {
             "l1_cache_entries": l1_size,
             "max_l1_size": self.max_l1_size,
-            "chromadb_available": CHROMADB_AVAILABLE
+            "chromadb_available": CHROMADB_AVAILABLE,
         }
 
         if not self.collection:

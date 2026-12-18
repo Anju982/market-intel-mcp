@@ -28,6 +28,7 @@ async def test_alias_rules():
         assert result["yf"] == expected_yf
         assert result["matched_via"] == "alias"
 
+
 @pytest.mark.asyncio
 async def test_dynamic_symbol_shortcut():
     resolver = TickerResolver()
@@ -46,6 +47,8 @@ async def test_dynamic_symbol_shortcut():
         assert result["yf"] == expected_yf
         # Dynamic symbol check - can be vector_cache or alias depending on seed data
         assert result["matched_via"] in ["vector_cache", "alias", "dynamic_symbol"]
+
+
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_vector_cache_round_trip():
@@ -65,6 +68,7 @@ async def test_vector_cache_round_trip():
     assert r2["key"] == r1["key"]
     assert r2["yf"] == r1["yf"]
 
+
 @pytest.mark.asyncio
 async def test_vector_cache_fuzzy():
     resolver = TickerResolver()
@@ -76,25 +80,34 @@ async def test_vector_cache_fuzzy():
     assert r["key"] == "LINK"
     assert r["matched_via"] == "vector_cache"
 
+
 def test_invalidate():
     test_dir = "/tmp/test_cache_resolver"
     # Clean up test cache
     if os.path.exists(test_dir):
         import shutil
+
         shutil.rmtree(test_dir)
     cache = TickerCache(persist_dir=test_dir)
 
-    cache.store("ampleforth", {
-        "key": "AMPL", "display": "AMPLUSD",
-        "yf": "AMPL-USD", "fh": "BINANCE:AMPLUSDT",
-        "confidence": "high", "matched_via": "alias"
-    })
+    cache.store(
+        "ampleforth",
+        {
+            "key": "AMPL",
+            "display": "AMPLUSD",
+            "yf": "AMPL-USD",
+            "fh": "BINANCE:AMPLUSDT",
+            "confidence": "high",
+            "matched_via": "alias",
+        },
+    )
 
     deleted = cache.invalidate("AMPL")
     assert deleted >= 1
 
     result = cache.search("ampleforth")
     assert result is None
+
 
 def test_derive_tickers():
     # Crypto

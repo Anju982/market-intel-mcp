@@ -12,6 +12,7 @@ from PIL import Image
 try:
     from google import genai
     from google.genai import types as genai_types
+
     GENAI_AVAILABLE = True
 except ImportError:
     genai = None
@@ -60,16 +61,21 @@ class AIClient:
         gemini_model: str | None = None,
     ):
         self.ollama_api_key = ollama_api_key if ollama_api_key is not None else os.getenv("OLLAMA_API_KEY")
-        raw_base = ollama_base_url if ollama_base_url is not None else os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL)
-        self.ollama_base_url = (raw_base or DEFAULT_OLLAMA_BASE_URL).rstrip("/")
-        self.ollama_model = (ollama_model if ollama_model is not None else os.getenv("OLLAMA_MODEL")) or DEFAULT_OLLAMA_MODEL
-        self.ollama_vision_model = (
-            (ollama_vision_model if ollama_vision_model is not None else os.getenv("OLLAMA_VISION_MODEL"))
-            or DEFAULT_OLLAMA_VISION_MODEL
+        raw_base = (
+            ollama_base_url if ollama_base_url is not None else os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL)
         )
+        self.ollama_base_url = (raw_base or DEFAULT_OLLAMA_BASE_URL).rstrip("/")
+        self.ollama_model = (
+            ollama_model if ollama_model is not None else os.getenv("OLLAMA_MODEL")
+        ) or DEFAULT_OLLAMA_MODEL
+        self.ollama_vision_model = (
+            ollama_vision_model if ollama_vision_model is not None else os.getenv("OLLAMA_VISION_MODEL")
+        ) or DEFAULT_OLLAMA_VISION_MODEL
 
         self.gemini_api_key = gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY")
-        self.gemini_model = (gemini_model if gemini_model is not None else os.getenv("GEMINI_MODEL")) or DEFAULT_GEMINI_MODEL
+        self.gemini_model = (
+            gemini_model if gemini_model is not None else os.getenv("GEMINI_MODEL")
+        ) or DEFAULT_GEMINI_MODEL
         self.gemini_client = None
         self._init_gemini_client()
 

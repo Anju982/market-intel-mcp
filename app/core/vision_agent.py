@@ -40,6 +40,7 @@ CRITICAL CONSTRAINTS:
 Analyze the chart and context now and generate the JSON.
 """
 
+
 class VisionAgent:
     def __init__(self, gemini_api_key: str | None = None, ai_client: AIClient | None = None):
         if ai_client is not None:
@@ -61,14 +62,13 @@ class VisionAgent:
             raise ValueError(f"Cannot generate chart for {symbol}: Empty DataFrame")
 
         # Basic Candlestick
-        fig = go.Figure(data=[go.Candlestick(
-            x=df['date'],
-            open=df['open'],
-            high=df['high'],
-            low=df['low'],
-            close=df['price'],
-            name="Price"
-        )])
+        fig = go.Figure(
+            data=[
+                go.Candlestick(
+                    x=df["date"], open=df["open"], high=df["high"], low=df["low"], close=df["price"], name="Price"
+                )
+            ]
+        )
 
         # Add indicators
         add_indicators_to_fig(fig, df, indicators)
@@ -76,15 +76,15 @@ class VisionAgent:
         # Style the chart for clear AI consumption (dark mode, clean grid)
         fig.update_layout(
             title=f"{symbol} Technical Chart",
-            plot_bgcolor='rgb(17, 17, 17)',
-            paper_bgcolor='rgb(17, 17, 17)',
-            font_color='white',
+            plot_bgcolor="rgb(17, 17, 17)",
+            paper_bgcolor="rgb(17, 17, 17)",
+            font_color="white",
             xaxis_rangeslider_visible=False,
             margin={"l": 40, "r": 40, "t": 40, "b": 40},
-            xaxis={"showgrid": True, "gridcolor": 'rgba(255,255,255,0.1)'},
-            yaxis={"showgrid": True, "gridcolor": 'rgba(255,255,255,0.1)'},
+            xaxis={"showgrid": True, "gridcolor": "rgba(255,255,255,0.1)"},
+            yaxis={"showgrid": True, "gridcolor": "rgba(255,255,255,0.1)"},
             width=1000,
-            height=600
+            height=600,
         )
 
         # Create temporary file
@@ -115,7 +115,13 @@ class VisionAgent:
             logger.error(f"Error during Vision analysis for {symbol}: {e}")
             return {"error": str(e)}
 
-    async def process_ticker_with_data(self, symbol: str, df: pd.DataFrame, indicators: list[str], signal_text: str = "No relevant recent signals found.") -> tuple[str, dict, str]:
+    async def process_ticker_with_data(
+        self,
+        symbol: str,
+        df: pd.DataFrame,
+        indicators: list[str],
+        signal_text: str = "No relevant recent signals found.",
+    ) -> tuple[str, dict, str]:
         """
         Process a ticker using pre-fetched DataFrame and signals, to avoid redundant network calls.
         """
@@ -123,7 +129,7 @@ class VisionAgent:
         try:
             # Ensure indicators are calculated
             # Calculate all indicators base (required by add_indicators_to_fig)
-            if 'SMA_20' not in df.columns:
+            if "SMA_20" not in df.columns:
                 df = calculate_indicators(df)
 
             # Generate Image
@@ -147,17 +153,20 @@ class VisionAgent:
 
         # 1. Fetch data
         now = datetime.now()
-        start = now - timedelta(days=90) # Default to 3M for visual analysis
-        if time_range == "1M": start = now - timedelta(days=30)
-        elif time_range == "6M": start = now - timedelta(days=180)
-        elif time_range == "1Y": start = now - timedelta(days=365)
+        start = now - timedelta(days=90)  # Default to 3M for visual analysis
+        if time_range == "1M":
+            start = now - timedelta(days=30)
+        elif time_range == "6M":
+            start = now - timedelta(days=180)
+        elif time_range == "1Y":
+            start = now - timedelta(days=365)
 
         data = await asyncio.to_thread(get_historical_prices, symbol, start, now)
         if not data:
             return symbol, {"error": "No data found"}, ""
 
         df = pd.DataFrame(data)
-        df['date'] = pd.to_datetime(df['date'])
+        df["date"] = pd.to_datetime(df["date"])
 
         # Calculate all indicators base (required by add_indicators_to_fig)
         df = calculate_indicators(df)
@@ -167,11 +176,17 @@ class VisionAgent:
         search_query = f"{symbol} stock market news technical analysis today {now.strftime('%Y-%m-%d')}"
 
         signals = await intel_engine.get_search_signals(search_query, max_results=3)
-        signal_text = "\n".join([f"- {s['title']}: {s['body']}" for s in signals]) if signals else "No relevant recent signals found."
+        signal_text = (
+            "\n".join([f"- {s['title']}: {s['body']}" for s in signals])
+            if signals
+            else "No relevant recent signals found."
+        )
 
         return await self.process_ticker_with_data(symbol, df, indicators, signal_text)
 
-    async def batch_analyze(self, symbols: list[str], time_range: str, indicators: list[str]) -> list[tuple[str, dict, str]]:
+    async def batch_analyze(
+        self, symbols: list[str], time_range: str, indicators: list[str]
+    ) -> list[tuple[str, dict, str]]:
         """
         Process multiple symbols concurrently.
         """
@@ -187,8 +202,10 @@ class VisionAgent:
 
         return final_results
 
+
 # Singleton
 vision_agent_instance = None
+
 
 def get_vision_agent() -> VisionAgent:
     global vision_agent_instance

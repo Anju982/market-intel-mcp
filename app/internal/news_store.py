@@ -11,23 +11,26 @@ logger = logging.getLogger(__name__)
 
 MAX_ARTICLES = 50
 
+
 class OSINTSignal(TypedDict):
-    id: str                    # UUID
-    source: str                # "twitter" | "gdelt" | "acled" | "maps" | "marine"
-    signal_type: str           # "keyword_spike" | "conflict_event" | "pizza_index" | "port_anomaly"
-    region: str                # e.g. "middle_east", "south_asia", "global"
-    keywords: list[str]        # matched high-alert keywords
-    velocity_pct: float        # % change vs 24h baseline (e.g. 320.0 for 320%)
-    threat_points: int         # computed score contribution (0–100)
-    raw_snippet: str           # short description, no PII
-    timestamp: str             # ISO 8601 UTC
-    expires_at: str            # ISO 8601 UTC (timestamp + 24h TTL)
+    id: str  # UUID
+    source: str  # "twitter" | "gdelt" | "acled" | "maps" | "marine"
+    signal_type: str  # "keyword_spike" | "conflict_event" | "pizza_index" | "port_anomaly"
+    region: str  # e.g. "middle_east", "south_asia", "global"
+    keywords: list[str]  # matched high-alert keywords
+    velocity_pct: float  # % change vs 24h baseline (e.g. 320.0 for 320%)
+    threat_points: int  # computed score contribution (0–100)
+    raw_snippet: str  # short description, no PII
+    timestamp: str  # ISO 8601 UTC
+    expires_at: str  # ISO 8601 UTC (timestamp + 24h TTL)
+
 
 class NewsStore:
     """
     In-memory store for market news articles.
     Optimized for memory usage and asyncio concurrency.
     """
+
     def __init__(self, api_token: str):
         self.fetch_lock = asyncio.Lock()
         self.last_scraped_at: str | None = None
@@ -37,7 +40,7 @@ class NewsStore:
             "threat_level": "GREEN",
             "threat_score": 0,
             "signals": [],
-            "last_updated": None
+            "last_updated": None,
         }
         self.subscribers_file = "data/subscribers.json"
         self._ensure_subscribers_file()
@@ -48,7 +51,7 @@ class NewsStore:
             os.makedirs("data")
         if not os.path.exists(self.subscribers_file):
             try:
-                with open(self.subscribers_file, 'w') as f:
+                with open(self.subscribers_file, "w") as f:
                     json.dump([], f)
             except Exception as e:
                 logger.error(f"Failed to create subscribers file: {e}")
@@ -59,7 +62,7 @@ class NewsStore:
         if chat_id not in subs:
             subs.append(chat_id)
             try:
-                with open(self.subscribers_file, 'w') as f:
+                with open(self.subscribers_file, "w") as f:
                     json.dump(subs, f)
                 logger.info(f"Added new subscriber: {chat_id}")
             except Exception as e:
@@ -82,7 +85,7 @@ class NewsStore:
             "threat_level": threat_level,
             "threat_score": threat_score,
             "signals": signals,
-            "last_updated": datetime.now(timezone.utc)
+            "last_updated": datetime.now(timezone.utc),
         }
         logger.info(f"OSINTBuffer updated: {len(signals)} signals, Threat: {threat_level} ({threat_score})")
 
@@ -96,7 +99,8 @@ class NewsStore:
             try:
                 # Handle potential ISO format with Z or offsets
                 expires_str = s.get("expires_at", "")
-                if not expires_str: continue
+                if not expires_str:
+                    continue
 
                 expires_at = datetime.fromisoformat(expires_str.replace("Z", "+00:00"))
                 if expires_at.tzinfo is None:
@@ -149,8 +153,9 @@ class NewsStore:
 
         result = []
         for art in self.articles.values():
-            pub_str = art.get('published_at')
-            if not pub_str: continue
+            pub_str = art.get("published_at")
+            if not pub_str:
+                continue
             try:
                 pub_dt = datetime.fromisoformat(pub_str.replace("Z", "+00:00"))
                 if pub_dt.tzinfo is None:
@@ -160,11 +165,8 @@ class NewsStore:
             except ValueError:
                 continue
 
-        result.sort(key=lambda x: x.get('published_at', ''), reverse=True)
-        return {
-            "items": result,
-            "scraped_at": self.last_scraped_at or now.isoformat()
-        }
+        result.sort(key=lambda x: x.get("published_at", ""), reverse=True)
+        return {"items": result, "scraped_at": self.last_scraped_at or now.isoformat()}
 
     async def update_news(self):
         """Async method to fetch and update news articles."""
@@ -175,23 +177,21 @@ class NewsStore:
                 if not since:
                     since = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
 
-                new_articles = await fetch_commodity_news_async(
-                    api_token=self.api_token,
-                    since_timestamp=since
-                )
+                new_articles = await fetch_commodity_news_async(api_token=self.api_token, since_timestamp=since)
 
                 if not new_articles:
                     return
 
                 for article in new_articles:
-                    article_id = article.get('uuid') or article.get('url')
+                    article_id = article.get("uuid") or article.get("url")
                     if article_id and article_id not in self.articles:
                         self.articles[article_id] = article
 
                 # Update last_scraped_at
                 all_published = [
-                    datetime.fromisoformat(a['published_at'].replace("Z", "+00:00"))
-                    for a in self.articles.values() if a.get('published_at')
+                    datetime.fromisoformat(a["published_at"].replace("Z", "+00:00"))
+                    for a in self.articles.values()
+                    if a.get("published_at")
                 ]
                 if all_published:
                     self.last_scraped_at = max(all_published).isoformat()
@@ -200,9 +200,7 @@ class NewsStore:
                 if len(self.articles) > MAX_ARTICLES:
                     # Sort articles by date and keep latest
                     sorted_articles = sorted(
-                        self.articles.items(),
-                        key=lambda x: x[1].get('published_at', ''),
-                        reverse=True
+                        self.articles.items(), key=lambda x: x[1].get("published_at", ""), reverse=True
                     )
                     self.articles = dict(sorted_articles[:MAX_ARTICLES])
 

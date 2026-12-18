@@ -59,11 +59,9 @@ def main():
         results = cache.collection.get()
         export_data = []
         for i in range(len(results["ids"])):
-            export_data.append({
-                "id": results["ids"][i],
-                "document": results["documents"][i],
-                "metadata": results["metadatas"][i]
-            })
+            export_data.append(
+                {"id": results["ids"][i], "document": results["documents"][i], "metadata": results["metadatas"][i]}
+            )
 
         with open(args.output, "w") as f:
             json.dump(export_data, f, indent=2)
@@ -86,6 +84,7 @@ def main():
 
     else:
         parser.print_help()
+
 
 if __name__ == "__main__":
     main()

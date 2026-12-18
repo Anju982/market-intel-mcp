@@ -18,7 +18,7 @@ async def test_regional_commodity_alias():
     resolver = get_ticker_resolver()
     result = await resolver.resolve("uk oil")
     assert result["key"] == "BRENT"
-    assert result["yf"] == "BZ=F"         # Derived from RESOLVED_TABLE
+    assert result["yf"] == "BZ=F"  # Derived from RESOLVED_TABLE
     assert result["matched_via"] == "alias"
 
 

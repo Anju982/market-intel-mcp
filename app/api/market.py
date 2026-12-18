@@ -102,9 +102,7 @@ async def get_historical(symbol: str, range: str = "1Y"):
 
     loop = asyncio.get_running_loop()
     try:
-        data = await loop.run_in_executor(
-            None, get_historical_prices, actual_symbol, now - range_delta(range), now
-        )
+        data = await loop.run_in_executor(None, get_historical_prices, actual_symbol, now - range_delta(range), now)
         if data:
             historical_cache[cache_key] = (now, data)
             return {"symbol": symbol, "range": range, "data": data, "cached": False}
@@ -126,15 +124,10 @@ async def chat_analyst(request: ChatRequest):
     if not engine.is_configured():
         return {
             "symbol": request.symbol,
-            "response": (
-                "💬 **Chat Offline**: Analyst AI is not connected. "
-                f"{engine.ai_client.missing_key_message()}"
-            ),
+            "response": (f"💬 **Chat Offline**: Analyst AI is not connected. {engine.ai_client.missing_key_message()}"),
         }
 
-    response = await engine.chat_with_analyst(
-        actual_symbol, request.query, {"metrics": current_metrics}
-    )
+    response = await engine.chat_with_analyst(actual_symbol, request.query, {"metrics": current_metrics})
     return {"symbol": request.symbol, "response": response}
 
 
@@ -144,9 +137,7 @@ async def search_market_news(symbol: str):
     actual_symbol = friendly_name(symbol)
     engine = get_intelligence_engine()
     try:
-        return await engine.search_agent(
-            actual_symbol, category_for(actual_symbol), technical_key(actual_symbol)
-        )
+        return await engine.search_agent(actual_symbol, category_for(actual_symbol), technical_key(actual_symbol))
     except Exception as e:
         logger.error(f"Search agent failed for {symbol}: {e}")
         raise HTTPException(status_code=500, detail=str(e)) from e
@@ -183,10 +174,7 @@ async def get_intelligence(symbol: str):
         if not engine.is_configured():
             return {
                 "symbol": symbol,
-                "analysis": (
-                    "🤖 **Intelligence Terminal Offline**: "
-                    f"{engine.ai_client.missing_key_message()}"
-                ),
+                "analysis": (f"🤖 **Intelligence Terminal Offline**: {engine.ai_client.missing_key_message()}"),
                 "cached": False,
             }
 
@@ -244,9 +232,7 @@ async def hydrate_asset(symbol: str, range: str = "1Y"):
     try:
         # A. Data layer
         loop = asyncio.get_running_loop()
-        hist_data = await loop.run_in_executor(
-            None, get_historical_prices, actual_symbol, start_date, now
-        )
+        hist_data = await loop.run_in_executor(None, get_historical_prices, actual_symbol, start_date, now)
         if not hist_data:
             raise HTTPException(status_code=404, detail="No historical data found.")
 
