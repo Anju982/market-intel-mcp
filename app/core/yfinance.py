@@ -1,18 +1,19 @@
-import yfinance as yf
-import pandas as pd
 import logging
-from typing import Dict, List, Any, Optional
+from typing import Any
+
+import pandas as pd
+import yfinance as yf
 
 logger = logging.getLogger(__name__)
 
-def get_ticker_info(symbol: str) -> Dict[str, Any]:
+def get_ticker_info(symbol: str) -> dict[str, Any]:
     """
     Fetches comprehensive info for a ticker using fast_info.
     """
     try:
         ticker = yf.Ticker(symbol)
         info = ticker.fast_info
-        
+
         # Extract fields safely
         data = {
             "last_price": getattr(info, "last_price", None),
@@ -22,25 +23,25 @@ def get_ticker_info(symbol: str) -> Dict[str, Any]:
             "exchange": getattr(info, "exchange", "N/A"),
             "shares": getattr(info, "shares", None),
         }
-        
+
         # Fallback for price if last_price is missing
         if data["last_price"] is None:
             hist = ticker.history(period="1d")
             if not hist.empty:
                 data["last_price"] = float(hist["Close"].iloc[-1])
-        
+
         # Calculate change if possible
         if data["last_price"] and data["previous_close"]:
             data["change_pct"] = ((data["last_price"] - data["previous_close"]) / data["previous_close"]) * 100
         else:
             data["change_pct"] = None
-            
+
         return data
     except Exception as e:
         logger.error(f"Error fetching ticker info for {symbol}: {e}")
         return {}
 
-def get_ticker_news(symbol: str, limit: int = 5) -> List[Dict[str, Any]]:
+def get_ticker_news(symbol: str, limit: int = 5) -> list[dict[str, Any]]:
     """
     Fetches latest news for a ticker.
     """
@@ -51,7 +52,7 @@ def get_ticker_news(symbol: str, limit: int = 5) -> List[Dict[str, Any]]:
         logger.error(f"Error fetching news for {symbol}: {e}")
         return []
 
-def get_ticker_calendar(symbol: str) -> Dict[str, Any]:
+def get_ticker_calendar(symbol: str) -> dict[str, Any]:
     """
     Fetches upcoming events (earnings, dividends) for a ticker.
     """
@@ -73,7 +74,7 @@ def get_ticker_dividends(symbol: str, limit: int = 5) -> pd.Series:
         logger.error(f"Error fetching dividends for {symbol}: {e}")
         return pd.Series()
 
-def get_ticker_sentiment(symbol: str) -> Optional[pd.Series]:
+def get_ticker_sentiment(symbol: str) -> pd.Series | None:
     """
     Fetches analyst recommendations (sentiment).
     """
@@ -87,7 +88,7 @@ def get_ticker_sentiment(symbol: str) -> Optional[pd.Series]:
         logger.error(f"Error fetching sentiment for {symbol}: {e}")
         return None
 
-def get_top_movers(screener_type: str = "gainers", limit: int = 10) -> List[Dict[str, Any]]:
+def get_top_movers(screener_type: str = "gainers", limit: int = 10) -> list[dict[str, Any]]:
     """
     Fetches top movers using yfinance Screener.
     Supported types: 'most_actives', 'gainers', 'losers', 'undervalued_growth_stocks', etc.

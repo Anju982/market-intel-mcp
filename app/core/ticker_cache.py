@@ -1,12 +1,11 @@
-import os
-import logging
 import hashlib
+import logging
+import os
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from typing import Dict, Any, Optional
-import asyncio
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -23,15 +22,15 @@ DEFAULT_PERSIST_DIR = "./data/ticker_cache"
 
 
 class TickerCache:
-    def __init__(self, persist_dir: Optional[str] = None, max_l1_size: int = 1000, max_threads: int = 2):
+    def __init__(self, persist_dir: str | None = None, max_l1_size: int = 1000, max_threads: int = 2):
         # TICKER_CACHE_DIR lets tests and one-off tooling point at a throwaway
         # directory instead of mutating the live cache under ./data.
         persist_dir = persist_dir or os.getenv("TICKER_CACHE_DIR") or DEFAULT_PERSIST_DIR
         self.persist_dir = persist_dir
         self.collection = None
-        
+
         # L1 Memory Cache (Fastest)
-        self.l1_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self.l1_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.max_l1_size = max_l1_size
         self.l1_lock = threading.Lock()
 
@@ -46,7 +45,7 @@ class TickerCache:
 
         if not os.path.exists(persist_dir):
             os.makedirs(persist_dir, exist_ok=True)
-            
+
         try:
             self.client = chromadb.PersistentClient(path=persist_dir)
             self.emb_fn = embedding_functions.DefaultEmbeddingFunction()
@@ -64,7 +63,7 @@ class TickerCache:
         if hasattr(self, 'executor'):
             self.executor.shutdown(wait=False)
 
-    def get_l1(self, query: str) -> Optional[Dict[str, Any]]:
+    def get_l1(self, query: str) -> dict[str, Any] | None:
         clean_query = query.lower().strip()
         with self.l1_lock:
             if clean_query in self.l1_cache:
@@ -74,7 +73,7 @@ class TickerCache:
                 return res
         return None
 
-    def search(self, query: str, threshold: float = 0.65) -> Optional[Dict[str, Any]]:
+    def search(self, query: str, threshold: float = 0.65) -> dict[str, Any] | None:
         clean_query = query.lower().strip()
 
         # 1. Fast L1 Cache check
@@ -86,7 +85,7 @@ class TickerCache:
         # 2. Slow L2 Cache check
         if not self.collection:
             return None
-            
+
         try:
             with self.db_lock:
                 results = self.collection.query(
@@ -94,13 +93,13 @@ class TickerCache:
                     n_results=1,
                     include=["metadatas", "distances"]
                 )
-            
+
             if not results["ids"] or not results["ids"][0]:
                 return None
-                
+
             distance = results["distances"][0][0]
             similarity = 1.0 - distance
-            
+
             if similarity >= threshold:
                 metadata = results["metadatas"][0][0]
                 resolution = {
@@ -124,10 +123,10 @@ class TickerCache:
             logger.error(f"Cache search error: {e}")
             return None
 
-    def store(self, query: str, resolution: Dict[str, Any]) -> None:
+    def store(self, query: str, resolution: dict[str, Any]) -> None:
         if not resolution.get("key") or resolution.get("confidence") == "none":
             return
-            
+
         if resolution.get("matched_via") == "failed":
             return
 
@@ -150,10 +149,10 @@ class TickerCache:
         if self.collection:
             self.executor.submit(self._store_chroma, clean_query, resolution)
 
-    def _store_chroma(self, clean_query: str, resolution: Dict[str, Any]) -> None:
+    def _store_chroma(self, clean_query: str, resolution: dict[str, Any]) -> None:
         if not self.collection:
             return
-            
+
         doc_id = hashlib.sha256(clean_query.encode()).hexdigest()[:16]
         metadata = {
             "key": str(resolution.get("key", "")),
@@ -188,7 +187,7 @@ class TickerCache:
         # 2. Invalidate L2 Cache
         if not self.collection:
             return deleted_count
-            
+
         try:
             with self.db_lock:
                 results = self.collection.get(where={"key": key})
@@ -200,10 +199,10 @@ class TickerCache:
             logger.error(f"Cache invalidation error: {e}")
             return deleted_count
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self.l1_lock:
             l1_size = len(self.l1_cache)
-            
+
         stats_dict = {
             "l1_cache_entries": l1_size,
             "max_l1_size": self.max_l1_size,

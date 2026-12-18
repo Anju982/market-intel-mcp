@@ -1,17 +1,16 @@
-import os
+import asyncio
 import json
 import logging
+import os
 import tempfile
-import asyncio
-from typing import List, Dict, Optional, Tuple
-from PIL import Image
 
 import pandas as pd
 import plotly.graph_objects as go
+
 from app.core.ai_provider import AIClient, get_ai_client, parse_json_response
 from app.core.historical import get_historical_prices
-from app.core.technical import calculate_indicators, add_indicators_to_fig
 from app.core.intelligence import get_intelligence_engine
+from app.core.technical import add_indicators_to_fig, calculate_indicators
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +41,7 @@ Analyze the chart and context now and generate the JSON.
 """
 
 class VisionAgent:
-    def __init__(self, gemini_api_key: Optional[str] = None, ai_client: Optional[AIClient] = None):
+    def __init__(self, gemini_api_key: str | None = None, ai_client: AIClient | None = None):
         if ai_client is not None:
             self.ai_client = ai_client
         elif gemini_api_key is not None and not os.getenv("AI_PROVIDER") and not os.getenv("OLLAMA_API_KEY"):
@@ -53,7 +52,7 @@ class VisionAgent:
     def is_configured(self) -> bool:
         return self.ai_client.is_configured()
 
-    async def generate_chart_image(self, symbol: str, df: pd.DataFrame, indicators: List[str]) -> str:
+    async def generate_chart_image(self, symbol: str, df: pd.DataFrame, indicators: list[str]) -> str:
         """
         Generates a Plotly chart and saves it to a temporary PNG file.
         Returns the absolute path to the temporary file.
@@ -81,9 +80,9 @@ class VisionAgent:
             paper_bgcolor='rgb(17, 17, 17)',
             font_color='white',
             xaxis_rangeslider_visible=False,
-            margin=dict(l=40, r=40, t=40, b=40),
-            xaxis=dict(showgrid=True, gridcolor='rgba(255,255,255,0.1)'),
-            yaxis=dict(showgrid=True, gridcolor='rgba(255,255,255,0.1)'),
+            margin={"l": 40, "r": 40, "t": 40, "b": 40},
+            xaxis={"showgrid": True, "gridcolor": 'rgba(255,255,255,0.1)'},
+            yaxis={"showgrid": True, "gridcolor": 'rgba(255,255,255,0.1)'},
             width=1000,
             height=600
         )
@@ -91,13 +90,13 @@ class VisionAgent:
         # Create temporary file
         fd, path = tempfile.mkstemp(suffix=".png")
         os.close(fd)
-        
+
         # Save to PNG using kaleido (requires running in executor if synchronous, but write_image is relatively fast)
         fig.write_image(path)
-        
+
         return path
 
-    async def analyze_chart(self, symbol: str, image_path: str, web_signals: str) -> Dict:
+    async def analyze_chart(self, symbol: str, image_path: str, web_signals: str) -> dict:
         """
         Sends the chart image to the active AI provider and requests structured JSON output.
         """
@@ -116,7 +115,7 @@ class VisionAgent:
             logger.error(f"Error during Vision analysis for {symbol}: {e}")
             return {"error": str(e)}
 
-    async def process_ticker_with_data(self, symbol: str, df: pd.DataFrame, indicators: List[str], signal_text: str = "No relevant recent signals found.") -> Tuple[str, Dict, str]:
+    async def process_ticker_with_data(self, symbol: str, df: pd.DataFrame, indicators: list[str], signal_text: str = "No relevant recent signals found.") -> tuple[str, dict, str]:
         """
         Process a ticker using pre-fetched DataFrame and signals, to avoid redundant network calls.
         """
@@ -126,66 +125,66 @@ class VisionAgent:
             # Calculate all indicators base (required by add_indicators_to_fig)
             if 'SMA_20' not in df.columns:
                 df = calculate_indicators(df)
-            
+
             # Generate Image
             image_path = await self.generate_chart_image(symbol, df, indicators)
-            
+
             # Analyze Image + Web Signals
             analysis = await self.analyze_chart(symbol, image_path, signal_text)
-            
+
             return symbol, analysis, image_path
-            
+
         except Exception as e:
             logger.error(f"Failed to process ticker {symbol}: {e}")
             return symbol, {"error": str(e)}, image_path
 
-    async def process_ticker(self, symbol: str, time_range: str, indicators: List[str]) -> Tuple[str, Dict, str]:
+    async def process_ticker(self, symbol: str, time_range: str, indicators: list[str]) -> tuple[str, dict, str]:
         """
         End-to-end processing for a single ticker: Data Fetch -> Chart -> Vision AI
         Returns (symbol, analysis_result, image_path)
         """
         from datetime import datetime, timedelta
-        
+
         # 1. Fetch data
         now = datetime.now()
         start = now - timedelta(days=90) # Default to 3M for visual analysis
         if time_range == "1M": start = now - timedelta(days=30)
         elif time_range == "6M": start = now - timedelta(days=180)
         elif time_range == "1Y": start = now - timedelta(days=365)
-            
+
         data = await asyncio.to_thread(get_historical_prices, symbol, start, now)
         if not data:
             return symbol, {"error": "No data found"}, ""
-            
+
         df = pd.DataFrame(data)
         df['date'] = pd.to_datetime(df['date'])
-        
+
         # Calculate all indicators base (required by add_indicators_to_fig)
         df = calculate_indicators(df)
-        
+
         # Fetch Web Signals concurrently with Image generation
         intel_engine = get_intelligence_engine()
         search_query = f"{symbol} stock market news technical analysis today {now.strftime('%Y-%m-%d')}"
-        
+
         signals = await intel_engine.get_search_signals(search_query, max_results=3)
         signal_text = "\n".join([f"- {s['title']}: {s['body']}" for s in signals]) if signals else "No relevant recent signals found."
-        
+
         return await self.process_ticker_with_data(symbol, df, indicators, signal_text)
 
-    async def batch_analyze(self, symbols: List[str], time_range: str, indicators: List[str]) -> List[Tuple[str, Dict, str]]:
+    async def batch_analyze(self, symbols: list[str], time_range: str, indicators: list[str]) -> list[tuple[str, dict, str]]:
         """
         Process multiple symbols concurrently.
         """
         tasks = [self.process_ticker(sym, time_range, indicators) for sym in symbols]
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        
+
         final_results = []
         for res in results:
             if isinstance(res, Exception):
                 logger.error(f"Batch task failed with exception: {res}")
             else:
                 final_results.append(res)
-                
+
         return final_results
 
 # Singleton

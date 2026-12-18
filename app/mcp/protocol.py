@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 from app.mcp.tools import MCP_TOOLS, call_mcp_tool
 
@@ -9,19 +9,19 @@ MCP_PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "market-tracker-mcp", "version": "1.0.0"}
 
 
-def _rpc_result(req_id: Any, result: Dict[str, Any]) -> Dict[str, Any]:
+def _rpc_result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
-def _rpc_error(req_id: Any, code: int, message: str) -> Dict[str, Any]:
+def _rpc_error(req_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
 
 async def handle_mcp_message(
-    message: Dict[str, Any],
+    message: dict[str, Any],
     news_store: Any = None,
     price_store: Any = None,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Handle a single JSON-RPC 2.0 MCP message. Returns None for notifications."""
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
         return _rpc_error(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid Request")

@@ -1,20 +1,20 @@
-import aiohttp
 import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import Optional, List, Dict
+
+import aiohttp
 
 logger = logging.getLogger(__name__)
 
-async def fetch_symbol_news_async(symbol: str, api_token: str, days_back: int = 7) -> List[Dict]:
+async def fetch_symbol_news_async(symbol: str, api_token: str, days_back: int = 7) -> list[dict]:
     """
     Fetches company-specific news from Finnhub API asynchronously.
     """
     from datetime import datetime, timedelta
-    
+
     end_date = datetime.now().strftime('%Y-%m-%d')
     start_date = (datetime.now() - timedelta(days=days_back)).strftime('%Y-%m-%d')
-    
+
     base_url = "https://finnhub.io/api/v1/company-news"
     params = {
         'symbol': symbol,
@@ -29,7 +29,7 @@ async def fetch_symbol_news_async(symbol: str, api_token: str, days_back: int = 
                 if response.status == 429:
                     logger.warning(f"Rate limit exceeded (429) for {symbol}")
                     return []
-                
+
                 response.raise_for_status()
                 articles = await response.json()
 
@@ -53,7 +53,7 @@ async def fetch_symbol_news_async(symbol: str, api_token: str, days_back: int = 
             logger.error(f"Error fetching symbol news for {symbol}: {e}")
     return []
 
-async def fetch_commodity_news_async(api_token: str, max_pages: int = 1, since_timestamp: Optional[str] = None) -> List[Dict]:
+async def fetch_commodity_news_async(api_token: str, max_pages: int = 1, since_timestamp: str | None = None) -> list[dict]:
     """
     Fetches commodity news from Finnhub API asynchronously.
     """
@@ -74,7 +74,7 @@ async def fetch_commodity_news_async(api_token: str, max_pages: int = 1, since_t
                         logger.warning(f"Rate limit exceeded (429). Attempt {attempt + 1}/{max_retries}")
                         await asyncio.sleep(base_delay * (attempt + 2))
                         continue
-                    
+
                     response.raise_for_status()
                     articles = await response.json()
 
@@ -93,7 +93,7 @@ async def fetch_commodity_news_async(api_token: str, max_pages: int = 1, since_t
                             'image': article.get('image'),
                             'summary': article.get('summary')
                         })
-                    
+
                     # Filter if since_timestamp is provided
                     if since_timestamp:
                         try:
@@ -105,7 +105,7 @@ async def fetch_commodity_news_async(api_token: str, max_pages: int = 1, since_t
                             return all_data[:10]
                         except ValueError:
                             pass
-                    
+
                     return all_data
 
             except Exception as e:
@@ -117,8 +117,7 @@ async def fetch_commodity_news_async(api_token: str, max_pages: int = 1, since_t
     return []
 
 # Legacy wrapper for compatibility if needed (synchronous)
-def fetch_commodity_news(api_token: str, max_pages: int = 1, since_timestamp: Optional[str] = None) -> list:
-    import requests
+def fetch_commodity_news(api_token: str, max_pages: int = 1, since_timestamp: str | None = None) -> list:
     # ... existing sync code if really needed, but better to use async ...
     # For now, let's keep the file consistent with its name.
     # I'll just leave the async version as the primary one.

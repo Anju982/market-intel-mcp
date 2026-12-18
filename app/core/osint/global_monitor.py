@@ -1,9 +1,9 @@
-import aiohttp
 import logging
-from datetime import datetime, timezone, timedelta
-from typing import List, Dict, Optional
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
+
+import aiohttp
 
 logger = logging.getLogger(__name__)
 
@@ -11,11 +11,11 @@ class GlobalMonitor:
     """
     Connectors for GDELT and ACLED to track global conflict and instability.
     """
-    def __init__(self, acled_api_key: Optional[str] = None):
+    def __init__(self, acled_api_key: str | None = None):
         self.acled_api_key = acled_api_key or os.getenv("ACLED_API_KEY")
         self.gdelt_base_url = "https://api.gdeltproject.org/api/v2/summary/summary"
         self.acled_base_url = "https://api.acleddata.com/acled/read"
-        self._session: Optional[aiohttp.ClientSession] = None
+        self._session: aiohttp.ClientSession | None = None
 
     async def get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -26,7 +26,7 @@ class GlobalMonitor:
         if self._session and not self._session.closed:
             await self._session.close()
 
-    async def fetch_gdelt_signals(self, query: str = "conflict OR protest OR military", top_n: int = 10) -> List[Dict]:
+    async def fetch_gdelt_signals(self, query: str = "conflict OR protest OR military", top_n: int = 10) -> list[dict]:
         """
         GDELT Doc API — fetches recent high-impact events.
         """
@@ -38,7 +38,7 @@ class GlobalMonitor:
             "format": "json",
             "timespan": "4h"
         }
-        
+
         session = await self.get_session()
         try:
             async with session.get(url, params=params, timeout=15) as resp:
@@ -65,7 +65,7 @@ class GlobalMonitor:
             logger.error(f"GDELT Doc API error: {e}")
             return []
 
-    async def fetch_acled_signals(self, region: str = "Middle East", days_back: int = 1) -> List[Dict]:
+    async def fetch_acled_signals(self, region: str = "Middle East", days_back: int = 1) -> list[dict]:
         """
         ACLED API — fetches recent political violence and protest events.
         """
@@ -77,7 +77,7 @@ class GlobalMonitor:
 
         from datetime import date
         since = (date.today() - timedelta(days=days_back)).isoformat()
-        
+
         params = {
             "key": api_key,
             "email": email,
@@ -88,7 +88,7 @@ class GlobalMonitor:
             "fields": "event_date|event_type|country|location|fatalities|notes",
             "format": "json"
         }
-        
+
         session = await self.get_session()
         try:
             async with session.get(self.acled_base_url, params=params, timeout=15) as resp:
@@ -117,7 +117,7 @@ class GlobalMonitor:
             logger.error(f"ACLED signal fetch error: {e}")
             return []
 
-    async def fetch_gdelt_alerts(self, query: str = "instability OR protest OR conflict", hours: int = 24) -> List[Dict]:
+    async def fetch_gdelt_alerts(self, query: str = "instability OR protest OR conflict", hours: int = 24) -> list[dict]:
         """
         Fetches recent alerts from GDELT Summary API.
         """
@@ -128,17 +128,17 @@ class GlobalMonitor:
             "timespan": f"{hours}h",
             "maxrows": 10
         }
-        
+
         session = await self.get_session()
         try:
             async with session.get(self.gdelt_base_url, params=params, timeout=10) as response:
                 if response.status != 200:
                     logger.error(f"GDELT API error: {response.status}")
                     return []
-                
+
                 data = await response.json()
                 articles = data.get("articles", [])
-                
+
                 results = []
                 for art in articles:
                     results.append({
@@ -153,7 +153,7 @@ class GlobalMonitor:
             logger.error(f"Failed to fetch GDELT alerts: {e}")
             return []
 
-    async def fetch_acled_events(self, region: str = "South Asia", limit: int = 5) -> List[Dict]:
+    async def fetch_acled_events(self, region: str = "South Asia", limit: int = 5) -> list[dict]:
         """
         Fetches recent conflict events from ACLED.
         Requires ACLED_API_KEY.
@@ -182,10 +182,10 @@ class GlobalMonitor:
                 if response.status != 200:
                     logger.error(f"ACLED API error: {response.status}")
                     return []
-                
+
                 data = await response.json()
                 events = data.get("data", [])
-                
+
                 results = []
                 for event in events:
                     results.append({

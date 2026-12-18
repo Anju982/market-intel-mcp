@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from typing import Optional
+
 import websockets
 
 logging.basicConfig(level=logging.INFO)
@@ -22,7 +22,7 @@ class WebSocketManager:
         self,
         symbol: str,
         timeout: float = 10.0,
-    ) -> Optional[dict]:
+    ) -> dict | None:
         """
         Connects to Finnhub, subscribes to `symbol`, and returns the first
         trade payload received, or None if timeout / error occurs.

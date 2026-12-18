@@ -1,13 +1,14 @@
-import os
-import json
-import logging
 import asyncio
+import logging
+import os
 import re
-import hashlib
 import threading
 from collections import OrderedDict
-from typing import Dict, Optional, Any, Set
+from functools import lru_cache
+from typing import Any
+
 import yfinance as yf
+
 from app.core.ai_provider import AIClient, get_ai_client, parse_json_response
 from app.core.ticker_cache import TickerCache
 
@@ -26,7 +27,7 @@ ALIAS_RULES = {
     "copper": "COPPER", "hg": "COPPER",
     "wheat": "WHEAT", "corn": "CORN", "soybeans": "SOYBN", "soy": "SOYBN",
     "sugar": "SUGAR", "coffee": "KC", "cocoa": "CC", "cotton": "CT",
-    
+
     # Indices
     "sp500": "SPX", "s&p": "SPX", "s&p 500": "SPX", "spx": "SPX", "standard and poor": "SPX",
     "dow": "DJI", "dow jones": "DJI", "djia": "DJI", "industrial average": "DJI",
@@ -39,7 +40,7 @@ ALIAS_RULES = {
     "sensex": "SENSEX",
     "nikkei": "N225", "nikkei 225": "N225",
     "hang seng": "HSI", "hsi": "HSI",
-    
+
     # Crypto
     "bitcoin": "BTC", "btc": "BTC", "bits": "BTC",
     "ethereum": "ETH", "eth": "ETH", "ether": "ETH",
@@ -58,7 +59,7 @@ ALIAS_RULES = {
     "stellar": "XLM", "xlm": "XLM",
     "monero": "XMR", "xmr": "XMR",
     "ampleforth": "AMPL", "ampl": "AMPL",
-    
+
     # Equities
     "apple": "AAPL", "macintosh": "AAPL",
     "tesla": "TSLA", "musk": "TSLA",
@@ -71,7 +72,7 @@ ALIAS_RULES = {
     "tsmc": "TSM", "taiwan semi": "TSM",
     "saudi aramco": "2222.SR", "aramco": "2222.SR",
     "berkshire": "BRK-B", "warren buffett": "BRK-B",
-    
+
     # Forex
     "euro": "EURUSD", "eur": "EURUSD",
     "pound": "GBPUSD", "gbp": "GBPUSD", "sterling": "GBPUSD",
@@ -86,7 +87,6 @@ ALIAS_RULES = {
     "whatsapp":     "META",
     "instagram":    "META",
     "fb":           "META",
-    "macintosh":    "AAPL",
     "iphone":       "AAPL",
     "tim cook":     "AAPL",
     "youtube":      "GOOGL",
@@ -96,9 +96,7 @@ ALIAS_RULES = {
     "twitter":      "TSLA",
 
     # Regional Commodities (New)
-    "uk oil":           "BRENT",
     "north sea oil":    "BRENT",
-    "us oil":           "CRUDE",
     "texas light":      "CRUDE",
 
     # Forex Slang (New)
@@ -112,14 +110,7 @@ ALIAS_RULES = {
     "tech 100":     "NDX",
 
     # Forex Slang (Extended)
-    "cable":    "GBPUSD",
-    "fiber":    "EURUSD",
-    "ninja":    "USDJPY",
     "gopher":   "USDJPY",
-    "loonie":   "USDCAD",
-    "swissy":   "USDCHF",
-    "aussie":   "AUDUSD",
-    "kiwi":     "NZDUSD",
     "chunnel":  "EURGBP",
     "guppy":    "GBPJPY",
 
@@ -134,11 +125,9 @@ ALIAS_RULES = {
     "dj30":             "DJI",
     "nas100":           "NDX",
     "de30":             "DAX",
-    "uk100":            "FTSE",
 
     # Commodity Slang (Extended)
     "black gold":       "CRUDE",
-    "texas light":      "CRUDE",
     "safe haven":       "GOLD",
     "safehaven":        "GOLD",
     "safeheaven":       "GOLD",
@@ -149,7 +138,6 @@ ALIAS_RULES = {
 
     # Index Slang (Extended)
     "fear gauge":   "VIX",
-    "fear index":    "VIX",
     "the qs":       "NDX",
     "small caps":   "RUT",
 
@@ -163,7 +151,6 @@ ALIAS_RULES = {
     "petco":        "WOOF",
 }
 
-from functools import lru_cache
 
 @lru_cache(maxsize=1)
 def get_cached_aliases_display() -> str:
@@ -209,14 +196,14 @@ KNOWN_CRYPTO_SYMS = {
     "PEPE", "WIF", "BONK", "JUP", "TIA", "SEI", "INJ", "OP", "ARB", "LDO"
 }
 
-def _derive_tickers(symbol: str, category: Optional[str] = None) -> dict:
+def _derive_tickers(symbol: str, category: str | None = None) -> dict:
     """Programmatically constructs yf/fh from a symbol."""
     upper_sym = symbol.upper()
-    
+
     # 1. In RESOLVED_TABLE (highest priority)
     if upper_sym in RESOLVED_TABLE:
         return RESOLVED_TABLE[upper_sym]
-        
+
     # 2. Crypto Detection
     if category == "crypto" or upper_sym in KNOWN_CRYPTO_SYMS:
         return {
@@ -224,7 +211,7 @@ def _derive_tickers(symbol: str, category: Optional[str] = None) -> dict:
             "yf": f"{upper_sym}-USD",
             "fh": f"BINANCE:{upper_sym}USDT"
         }
-        
+
     # 3. Forex Detection
     if category == "forex" or (len(upper_sym) == 6 and upper_sym.isalpha()):
         # Basic pair derivation: EURUSD -> OANDA:EUR_USD
@@ -243,7 +230,7 @@ def _derive_tickers(symbol: str, category: Optional[str] = None) -> dict:
                 "yf": f"{upper_sym}USD=X",
                 "fh": f"OANDA:{upper_sym}_USD"
             }
-            
+
     # 4. Indices (limited heuristic)
     if category == "index":
         # Check for common prefixes or known indices
@@ -252,7 +239,7 @@ def _derive_tickers(symbol: str, category: Optional[str] = None) -> dict:
             "yf": f"^{upper_sym}",
             "fh": upper_sym # Many indices don't have free real-time on Finnhub
         }
-        
+
     # 5. Default: Equity
     return {
         "display": upper_sym,
@@ -261,14 +248,14 @@ def _derive_tickers(symbol: str, category: Optional[str] = None) -> dict:
     }
 
 class TickerResolver:
-    def __init__(self, gemini_api_key: Optional[str] = None, ai_client: Optional[AIClient] = None):
+    def __init__(self, gemini_api_key: str | None = None, ai_client: AIClient | None = None):
         if ai_client is not None:
             self.ai_client = ai_client
         elif gemini_api_key is not None and not os.getenv("AI_PROVIDER") and not os.getenv("OLLAMA_API_KEY"):
             self.ai_client = AIClient(provider="gemini", gemini_api_key=gemini_api_key)
         else:
             self.ai_client = get_ai_client()
-            
+
         self.cache = TickerCache()
 
         # Thread-safe L1 memory cache (max 1000 items)
@@ -281,7 +268,7 @@ class TickerResolver:
         text = re.sub(r'[^\w\s\.\-&]', '', text)
         return text
 
-    def _store_result(self, user_input: str, result: Dict[str, Any]) -> None:
+    def _store_result(self, user_input: str, result: dict[str, Any]) -> None:
         """Stores result in L1 cache and offloads ChromaDB store to executor."""
         # Update L1 cache safely
         with self.l1_lock:
@@ -297,7 +284,7 @@ class TickerResolver:
         except RuntimeError:
             # If no running loop, just run synchronously (e.g. in some sync tests)
             self.cache.store(user_input, result)
-    def _update_caches(self, normalized_key: str, original_input: str, result: Dict[str, Any]):
+    def _update_caches(self, normalized_key: str, original_input: str, result: dict[str, Any]):
         self._l1_cache[normalized_key] = result
         self._l1_cache.move_to_end(normalized_key)
         if len(self._l1_cache) > self._l1_max_size:
@@ -324,9 +311,9 @@ class TickerResolver:
         if len(self._memory_cache) > self._memory_cache_max_size:
             self._memory_cache.popitem(last=False)
 
-    async def resolve(self, user_input: str) -> Dict[str, Any]:
+    async def resolve(self, user_input: str) -> dict[str, Any]:
         normalized = self.normalize_input(user_input)
-        
+
         # 0. Check L1 Memory Cache (Fastest)
         with self.l1_lock:
             if normalized in self.l1_cache:
@@ -342,7 +329,7 @@ class TickerResolver:
             self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
             return result
-            
+
         # 2. RESOLVED_TABLE exact key match
         upper_norm = normalized.upper()
         if upper_norm in RESOLVED_TABLE:
@@ -350,7 +337,7 @@ class TickerResolver:
             self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
             return result
-            
+
         # 3. Fast L1 cache check
         l1_cached = self.cache.get_l1(normalized)
         if l1_cached:
@@ -366,14 +353,14 @@ class TickerResolver:
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
-            
+
         # 5. Dynamic symbol shortcut
         if re.match(r'^[A-Z0-9.\-]{1,10}$', upper_norm):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
             self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
             return result
-            
+
         # 6. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)
         if search_result:
@@ -393,7 +380,7 @@ class TickerResolver:
         self._store_result(normalized, failed_response)
         return failed_response
 
-    async def _resolve_via_search(self, query: str) -> Optional[Dict[str, Any]]:
+    async def _resolve_via_search(self, query: str) -> dict[str, Any] | None:
         """
         Uses yfinance.Search to dynamically discover tickers for brand names or names.
         Sitting between static aliases and LLM fallback.
@@ -402,30 +389,30 @@ class TickerResolver:
             loop = asyncio.get_running_loop()
             # yfinance.Search is a blocking network call, run in executor
             search = await loop.run_in_executor(None, lambda: yf.Search(query, max_results=3))
-            
+
             if search.quotes:
                 # We pick the first result but attempt to categorize it
                 best = search.quotes[0]
                 symbol = best.get("symbol")
                 if not symbol: return None
-                
+
                 type_disp = best.get("typeDisp", "").lower()
                 category = None
                 if "crypto" in type_disp: category = "crypto"
                 elif "index" in type_disp: category = "index"
                 elif "currency" in type_disp: category = "forex"
-                
+
                 return self._build_response_from_key(
-                    symbol.upper(), 
-                    "medium", 
-                    "dynamic_search", 
+                    symbol.upper(),
+                    "medium",
+                    "dynamic_search",
                     category=category
                 )
         except Exception as e:
             logger.warning(f"Dynamic search discovery failed for '{query}': {e}")
         return None
 
-    def _build_response_from_key(self, key: str, confidence: str, matched_via: str, category: Optional[str] = None) -> Dict[str, Any]:
+    def _build_response_from_key(self, key: str, confidence: str, matched_via: str, category: str | None = None) -> dict[str, Any]:
         derived = _derive_tickers(key, category)
         return {
             "key": key,
@@ -436,7 +423,7 @@ class TickerResolver:
             "matched_via": matched_via
         }
 
-    def _build_failed_response(self, user_input: str) -> Dict[str, Any]:
+    def _build_failed_response(self, user_input: str) -> dict[str, Any]:
         return {
             "key": None,
             "display": None,
@@ -447,7 +434,7 @@ class TickerResolver:
             "suggestion": "Try a known symbol (e.g. BTC, AAPL, GOLD) or a full name (e.g. 'chainlink')."
         }
 
-    async def _resolve_with_llm(self, user_input: str) -> Dict[str, Any]:
+    async def _resolve_with_llm(self, user_input: str) -> dict[str, Any]:
         prompt = f"""
 You are a financial ticker resolver. Your job is to identify the asset from natural language.
 User query: "{user_input}"
@@ -479,7 +466,7 @@ Symbol Examples:
 
         return self._build_failed_response(user_input)
 
-    async def _resolve_with_gemini(self, user_input: str) -> Dict[str, Any]:
+    async def _resolve_with_gemini(self, user_input: str) -> dict[str, Any]:
         return await self._resolve_with_llm(user_input)
 
     def invalidate_cache(self, key: str) -> int:
@@ -503,7 +490,7 @@ Symbol Examples:
         return self.cache.invalidate(key)
 
 # Singleton
-_resolver: Optional[TickerResolver] = None
+_resolver: TickerResolver | None = None
 
 def get_ticker_resolver() -> TickerResolver:
     global _resolver

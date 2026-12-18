@@ -1,7 +1,6 @@
 """AI provider selection and model discovery routes."""
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -15,8 +14,8 @@ router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 class AIProviderRequest(BaseModel):
     provider: str
-    model: Optional[str] = None
-    vision_model: Optional[str] = None
+    model: str | None = None
+    vision_model: str | None = None
 
 
 @router.get("/provider")
@@ -46,7 +45,7 @@ async def list_ai_models():
         models = await ai_client.list_ollama_models()
     except Exception as e:
         raise HTTPException(
-            status_code=502, detail=f"Failed to fetch Ollama Cloud models: {str(e)}"
+            status_code=502, detail=f"Failed to fetch Ollama Cloud models: {e!s}"
         ) from e
     return {
         "provider": ai_client.provider,

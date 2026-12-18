@@ -1,6 +1,8 @@
-import pandas as pd
 import numpy as np
+import pandas as pd
+
 from app.core.technical import calculate_indicators
+
 
 def test_calculate_indicators():
     df = pd.DataFrame({'price': np.random.randn(100)})

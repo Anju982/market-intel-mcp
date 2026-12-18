@@ -1,15 +1,14 @@
 import base64
-import json
 import os
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.core.ai_provider import (
-    AIClient,
     DEFAULT_GEMINI_MODEL,
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OLLAMA_VISION_MODEL,
+    AIClient,
     get_ai_client,
     parse_json_response,
     reset_ai_client,

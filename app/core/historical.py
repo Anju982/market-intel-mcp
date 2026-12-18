@@ -1,12 +1,12 @@
-import yfinance as yf
-import pandas as pd
 from datetime import datetime
-from typing import List, Dict, Optional
+
+import pandas as pd
+import yfinance as yf
 
 # Mapping from internal/Finnhub symbols to Yahoo Finance tickers.
 # NB: Yahoo-only symbols (those without OANDA: or BINANCE: prefix in config.py)
 #     map directly to themselves, but we list them here explicitly for clarity.
-YFINANCE_TICKERS: Dict[str, str] = {
+YFINANCE_TICKERS: dict[str, str] = {
     # Precious metals & base metals
     "OANDA:XAU_USD":    "GC=F",      # Gold
     "OANDA:XAG_USD":    "SI=F",      # Silver
@@ -61,8 +61,8 @@ def get_historical_prices(
     symbol: str,
     start: datetime,
     end: datetime,
-    api_token: Optional[str] = None,
-) -> List[Dict]:
+    api_token: str | None = None,
+) -> list[dict]:
     """
     Fetch historical OHLCV candles using yfinance.
     Returns a list of { "date": ISO8601, "price": float }.
@@ -102,11 +102,13 @@ def get_historical_prices(
                 "date": d,
                 "open": o,
                 "high": h,
-                "low": l,
+                "low": lo,
                 "price": c,
                 "volume": v
             }
-            for d, o, h, l, c, v in zip(dates, opens, highs, lows, closes, volumes)
+            # All six lists come from the same DataFrame, so strict= turns any
+            # future column-length mismatch into an error instead of silent loss.
+            for d, o, h, lo, c, v in zip(dates, opens, highs, lows, closes, volumes, strict=True)
         ]
 
         logger.info(f"[historical] Retrieved {len(result)} points for {ticker}")

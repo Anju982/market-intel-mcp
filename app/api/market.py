@@ -5,7 +5,6 @@ import base64
 import logging
 import os
 from datetime import datetime, timedelta
-from typing import List, Optional
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException
@@ -14,15 +13,13 @@ from pydantic import BaseModel
 from app.api.deps import (
     CACHE_TTL,
     INTEL_CACHE_TTL,
+    category_for,
+    friendly_name,
     historical_cache,
     intelligence_cache,
     news_store,
     price_store,
     range_delta,
-)
-from app.api.deps import (
-    category_for,
-    friendly_name,
     resolve_symbol_key,
     technical_key,
 )
@@ -46,13 +43,13 @@ class ChatRequest(BaseModel):
 
 
 class VisionRequest(BaseModel):
-    symbols: List[str]
+    symbols: list[str]
     time_range: str = "3M"
-    indicators: List[str] = DEFAULT_INDICATORS
+    indicators: list[str] = DEFAULT_INDICATORS
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-def _consume_chart_image(image_path: Optional[str]) -> Optional[str]:
+def _consume_chart_image(image_path: str | None) -> str | None:
     """Read a rendered chart as base64 and delete the temp file.
 
     Charts are returned inline rather than served from a static mount so the
@@ -86,7 +83,7 @@ async def get_all_prices():
 
 
 @router.get("/news")
-async def get_news(since_timestamp: Optional[str] = None):
+async def get_news(since_timestamp: str | None = None):
     return news_store.get_news_since(since_timestamp)
 
 
@@ -200,7 +197,7 @@ async def get_intelligence(symbol: str):
         return {"symbol": symbol, "analysis": analysis, "cached": False}
     except Exception as e:
         logger.error(f"Intelligence synthesis failed: {e}")
-        return {"symbol": symbol, "analysis": f"⚠️ **Synthesis Error**: {str(e)}", "cached": False}
+        return {"symbol": symbol, "analysis": f"⚠️ **Synthesis Error**: {e!s}", "cached": False}
 
 
 @router.post("/api/vision_analysis")
@@ -288,4 +285,4 @@ async def hydrate_asset(symbol: str, range: str = "1Y"):
         raise
     except Exception as e:
         logger.error(f"Hydration failed for {symbol}: {e}")
-        raise HTTPException(status_code=500, detail=f"Hydration pipeline failed: {str(e)}") from e
+        raise HTTPException(status_code=500, detail=f"Hydration pipeline failed: {e!s}") from e

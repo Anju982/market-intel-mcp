@@ -1,10 +1,9 @@
-from typing import Dict, List
 
 # ── Symbol map ────────────────────────────────────────────────────────────────
 # Keys:
 #   OANDA:xxx  / BINANCE:xxx  → subscribed via Finnhub WebSocket
 #   All other keys            → polled via Yahoo Finance every 2 minutes
-SYMBOL_MAP: Dict[str, str] = {
+SYMBOL_MAP: dict[str, str] = {
     # ── Precious metals & base metals ─────────────────────────────────────────
     "OANDA:XAU_USD":    "GOLD",
     "OANDA:XAG_USD":    "SILVER",
@@ -58,11 +57,11 @@ SYMBOL_MAP: Dict[str, str] = {
 
 # ── Known WS exclusions (bad symbols on Finnhub free tier) ────────────────────
 # These are excluded from WebSocket subscriptions even if they have an OANDA: prefix.
-WS_EXCLUDED_SYMBOLS: List[str] = [
+WS_EXCLUDED_SYMBOLS: list[str] = [
     "OANDA:IN50_USD",   # Not supported on free Finnhub WebSocket tier
 ]
 
-CATEGORIES: Dict[str, list] = {
+CATEGORIES: dict[str, list] = {
     "Commodities": [
         "GOLD", "SILVER", "BRENT OIL", "WTI OIL", "NAT GAS",
         "COPPER", "WHEAT", "CORN", "SOYBEANS", "SUGAR", "PLATINUM", "PALLADIUM",

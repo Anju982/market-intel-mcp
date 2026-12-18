@@ -7,7 +7,6 @@ are constructed once here rather than per-request.
 
 import os
 from datetime import timedelta
-from typing import Dict, Optional, Tuple
 
 from dotenv import load_dotenv
 
@@ -25,8 +24,8 @@ news_store = NewsStore(api_token=FINHUB_API_KEY)
 
 # ── Response caches ───────────────────────────────────────────────────────────
 # Kept small deliberately: the target deployment is a GCP e2-micro with 1GB RAM.
-historical_cache: Dict[Tuple[str, str], tuple] = {}
-intelligence_cache: Dict[str, tuple] = {}
+historical_cache: dict[tuple[str, str], tuple] = {}
+intelligence_cache: dict[str, tuple] = {}
 
 CACHE_TTL = timedelta(minutes=60)
 INTEL_CACHE_TTL = timedelta(hours=6)
@@ -43,7 +42,7 @@ RANGE_MAP = {
 
 
 # ── Symbol resolution ─────────────────────────────────────────────────────────
-def resolve_symbol_key(symbol: str) -> Optional[str]:
+def resolve_symbol_key(symbol: str) -> str | None:
     """Map a user-supplied symbol to its SYMBOL_MAP key (e.g. "OANDA:XAU_USD").
 
     Accepts either the key itself or the friendly name ("GOLD"). Returns None

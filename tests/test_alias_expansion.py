@@ -1,7 +1,8 @@
 # tests/test_alias_expansion.py
 
 import pytest
-from app.core.ticker_resolver import get_ticker_resolver, get_cached_aliases_display
+
+from app.core.ticker_resolver import get_cached_aliases_display, get_ticker_resolver
 
 
 @pytest.mark.asyncio

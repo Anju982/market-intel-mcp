@@ -1,6 +1,6 @@
-from datetime import datetime
-from typing import Dict, Optional, Any
 import logging
+from datetime import datetime
+from typing import Any
 
 from app.config.config import SYMBOL_MAP
 
@@ -12,7 +12,7 @@ class PricesStore:
     Optimized for asyncio (no threading locks required if updated in event loop).
     """
     def __init__(self):
-        self.data: Dict[str, Dict[str, Any]] = {}
+        self.data: dict[str, dict[str, Any]] = {}
 
     def update(self, raw_symbol: str, price: float, volume: float, ts_ms: int):
         """
@@ -21,10 +21,10 @@ class PricesStore:
         Only updates if the new timestamp is more recent than the existing one.
         """
         name = SYMBOL_MAP.get(raw_symbol, raw_symbol)
-        
+
         prev = self.data.get(name, {})
         prev_ts = prev.get("timestamp_ms", 0)
-        
+
         # Only update if data is newer or from the same timestamp (same batch)
         if ts_ms < prev_ts:
             logger.debug(f"[Store] Skipping stale update for {name} ({ts_ms} < {prev_ts})")
@@ -34,11 +34,11 @@ class PricesStore:
         time_str = dt.strftime("%H:%M:%S")
         date_str = dt.strftime("%Y-%m-%d")
 
-        # Use previous price to calculate change. 
+        # Use previous price to calculate change.
         prev_price = prev.get("price", price)
-        change = price - prev_price 
+        change = price - prev_price
         change_pct = (change / prev_price) * 100 if prev_price != 0 else 0
-        
+
         self.data[name] = {
             "symbol": name,
             "raw_symbol": raw_symbol,
@@ -51,7 +51,7 @@ class PricesStore:
             "change_pct": round(change_pct, 4),
             "direction": "up" if change >= 0 else "down",
         }
-            
+
     def update_error(self, raw_symbol: str, error_msg: str):
         """Stores an error message for a symbol."""
         name = SYMBOL_MAP.get(raw_symbol, raw_symbol)
@@ -60,10 +60,10 @@ class PricesStore:
         self.data[name]["error"] = error_msg
         self.data[name]["timestamp_ms"] = int(datetime.now().timestamp() * 1000)
 
-    def get_all(self) -> Dict[str, Dict[str, Any]]:
+    def get_all(self) -> dict[str, dict[str, Any]]:
         """Returns all current price records."""
         return self.data
 
-    def get_symbol(self, name: str) -> Optional[Dict[str, Any]]:
+    def get_symbol(self, name: str) -> dict[str, Any] | None:
         """Returns the latest price record for a specific symbol name."""
         return self.data.get(name)

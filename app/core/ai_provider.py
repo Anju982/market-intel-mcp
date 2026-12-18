@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 from PIL import Image
@@ -27,7 +27,7 @@ DEFAULT_OLLAMA_VISION_MODEL = "qwen3-vl:235b-cloud"
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
 
-def parse_json_response(raw_text: str) -> Dict[str, Any]:
+def parse_json_response(raw_text: str) -> dict[str, Any]:
     """Parse a JSON object from an LLM response, stripping optional markdown fences."""
     if not raw_text:
         raise ValueError("Empty response from AI model")
@@ -51,13 +51,13 @@ class AIClient:
 
     def __init__(
         self,
-        provider: Optional[str] = None,
-        ollama_api_key: Optional[str] = None,
-        ollama_base_url: Optional[str] = None,
-        ollama_model: Optional[str] = None,
-        ollama_vision_model: Optional[str] = None,
-        gemini_api_key: Optional[str] = None,
-        gemini_model: Optional[str] = None,
+        provider: str | None = None,
+        ollama_api_key: str | None = None,
+        ollama_base_url: str | None = None,
+        ollama_model: str | None = None,
+        ollama_vision_model: str | None = None,
+        gemini_api_key: str | None = None,
+        gemini_model: str | None = None,
     ):
         self.ollama_api_key = ollama_api_key if ollama_api_key is not None else os.getenv("OLLAMA_API_KEY")
         raw_base = ollama_base_url if ollama_base_url is not None else os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL)
@@ -85,7 +85,7 @@ class AIClient:
         else:
             self.gemini_client = None
 
-    def _resolve_initial_provider(self, raw_provider: Optional[str]) -> str:
+    def _resolve_initial_provider(self, raw_provider: str | None) -> str:
         if raw_provider and raw_provider.strip():
             normalized = raw_provider.strip().lower()
             if normalized in SUPPORTED_PROVIDERS:
@@ -107,7 +107,7 @@ class AIClient:
     def active_vision_model(self) -> str:
         return self.ollama_vision_model if self.provider == "ollama" else self.gemini_model
 
-    def is_configured(self, provider: Optional[str] = None) -> bool:
+    def is_configured(self, provider: str | None = None) -> bool:
         target = (provider or self.provider).lower()
         if target == "ollama":
             return bool(self.ollama_api_key)
@@ -115,7 +115,7 @@ class AIClient:
             return self.gemini_client is not None
         return False
 
-    def missing_key_message(self, provider: Optional[str] = None) -> str:
+    def missing_key_message(self, provider: str | None = None) -> str:
         target = (provider or self.provider).lower()
         if target == "ollama":
             return "OLLAMA_API_KEY is not configured in the environment."
@@ -126,9 +126,9 @@ class AIClient:
     def select_provider(
         self,
         provider: str,
-        model: Optional[str] = None,
-        vision_model: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        model: str | None = None,
+        vision_model: str | None = None,
+    ) -> dict[str, Any]:
         """Switch active AI provider and optionally update its model(s) at runtime."""
         normalized = (provider or "").strip().lower()
         if normalized not in SUPPORTED_PROVIDERS:
@@ -147,7 +147,7 @@ class AIClient:
 
         return self.get_status()
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "provider": self.provider,
             "model": self.active_model,
@@ -169,7 +169,7 @@ class AIClient:
 
     async def _ollama_chat(
         self,
-        messages: List[Dict[str, Any]],
+        messages: list[dict[str, Any]],
         model: str,
         json_mode: bool = False,
     ) -> str:
@@ -181,7 +181,7 @@ class AIClient:
             "Authorization": f"Bearer {self.ollama_api_key}",
             "Content-Type": "application/json",
         }
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
             "stream": False,
@@ -202,10 +202,10 @@ class AIClient:
             raise RuntimeError(f"Empty response from Ollama Cloud model '{model}'")
         return content
 
-    async def list_ollama_models(self) -> List[Dict[str, Any]]:
+    async def list_ollama_models(self) -> list[dict[str, Any]]:
         """Fetch available models from Ollama Cloud /api/tags."""
         url = f"{self.ollama_base_url}/api/tags"
-        headers: Dict[str, str] = {}
+        headers: dict[str, str] = {}
         if self.ollama_api_key:
             headers["Authorization"] = f"Bearer {self.ollama_api_key}"
 
@@ -219,13 +219,13 @@ class AIClient:
     async def generate_text(
         self,
         prompt: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         json_mode: bool = False,
-        model: Optional[str] = None,
+        model: str | None = None,
     ) -> str:
         """Generate text using the active AI provider."""
         if self.provider == "ollama":
-            messages: List[Dict[str, Any]] = []
+            messages: list[dict[str, Any]] = []
             if system_prompt:
                 messages.append({"role": "system", "content": system_prompt})
             messages.append({"role": "user", "content": prompt})
@@ -246,7 +246,7 @@ class AIClient:
         )
 
         def _call():
-            kwargs: Dict[str, Any] = {
+            kwargs: dict[str, Any] = {
                 "model": model or self.gemini_model,
                 "contents": full_prompt,
             }
@@ -262,7 +262,7 @@ class AIClient:
         prompt: str,
         image_path: str,
         json_mode: bool = False,
-        model: Optional[str] = None,
+        model: str | None = None,
     ) -> str:
         """Analyze an image with a prompt using the active AI provider."""
         if self.provider == "ollama":
@@ -293,7 +293,7 @@ class AIClient:
         )
 
         def _call():
-            kwargs: Dict[str, Any] = {
+            kwargs: dict[str, Any] = {
                 "model": model or self.gemini_model,
                 "contents": [prompt, img],
             }
@@ -305,7 +305,7 @@ class AIClient:
         return response.text
 
 
-_ai_client: Optional[AIClient] = None
+_ai_client: AIClient | None = None
 
 
 def get_ai_client() -> AIClient:

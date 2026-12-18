@@ -1,7 +1,10 @@
-import pytest
-from app.internal.news_store import NewsStore, OSINTSignal
-from datetime import datetime, timezone, timedelta
 import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.internal.news_store import NewsStore, OSINTSignal
+
 
 @pytest.mark.asyncio
 async def test_osint_buffer_caching():
@@ -31,7 +34,7 @@ async def test_osint_ttl_purging():
     now = datetime.now(timezone.utc)
     expired_at = (now - timedelta(hours=1)).isoformat()
     valid_at = (now + timedelta(hours=1)).isoformat()
-    
+
     test_signals: list[OSINTSignal] = [
         {
             "id": "exp",
@@ -46,7 +49,7 @@ async def test_osint_ttl_purging():
             "threat_points": 20
         }
     ]
-    
+
     store.update_osint_buffer(test_signals)
     removed = store.purge_expired_signals()
     assert removed == 1

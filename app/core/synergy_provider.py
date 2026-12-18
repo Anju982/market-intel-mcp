@@ -2,14 +2,14 @@ import asyncio
 import logging
 import os
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+
 import pandas as pd
 
-from app.core.nlp_service import NLPService
-from app.core.historical import get_historical_prices
-from app.core.news import fetch_commodity_news_async, fetch_symbol_news_async
 from app.core import technical
 from app.core import yfinance as yf_core
+from app.core.historical import get_historical_prices
+from app.core.news import fetch_commodity_news_async, fetch_symbol_news_async
+from app.core.nlp_service import NLPService
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ class SynergyDataProvider:
         self.max_cache_size = 20
         self.api_key = os.getenv("FinHubAPI")
 
-    async def get_synergy_data(self, symbol: Optional[str] = None, news_store=None) -> Dict:
+    async def get_synergy_data(self, symbol: str | None = None, news_store=None) -> dict:
         """
         Fetches enriched news and technical indicators for a symbol.
         If symbol is None, fetches general market news.
@@ -46,16 +46,16 @@ class SynergyDataProvider:
         # 2. Fetch Raw News
         loop = asyncio.get_running_loop()
         articles = []
-        
+
         try:
             if symbol:
                 # Try to resolve to a Finnhub-friendly symbol if possible
                 fh_symbol = FH_TICKER_MAP.get(symbol, symbol)
-                
+
                 if self.api_key:
                     logger.info(f"Fetching Finnhub news for {fh_symbol}...")
                     articles = await fetch_symbol_news_async(fh_symbol, self.api_key)
-                
+
                 if not articles:
                     logger.info(f"Falling back to yfinance news for {symbol}...")
                     articles = await loop.run_in_executor(None, yf_core.get_ticker_news, symbol)
@@ -63,7 +63,7 @@ class SynergyDataProvider:
                 # For general news, use the injected news_store
                 news_data = news_store.get_news_since()
                 articles = news_data.get("items", [])
-                
+
                 if not articles:
                     # If empty, trigger an update on-demand
                     logger.info("NewsStore is empty, triggering on-demand update...")
@@ -74,7 +74,7 @@ class SynergyDataProvider:
                 if self.api_key:
                     logger.info("Fetching global commodity news from Finnhub...")
                     articles = await fetch_commodity_news_async(self.api_key)
-                
+
                 if not articles:
                     logger.info("Falling back to yfinance SPY news...")
                     articles = await loop.run_in_executor(None, yf_core.get_ticker_news, "SPY")
@@ -99,41 +99,41 @@ class SynergyDataProvider:
         for a in valid_articles[:3]:
             tasks.append(self.nlp.get_sentiment(get_article_title(a)))
             tasks.append(self.nlp.categorize_news(get_article_title(a), labels))
-        
+
         enrichment_results = await asyncio.gather(*tasks, return_exceptions=True)
-        
+
         sentiments = enrichment_results[0::2]
         categories = enrichment_results[1::2]
-        
+
         enriched_articles = []
         scalars = []
         for i, a in enumerate(valid_articles):
             title = get_article_title(a) or "No title"
             url = a.get("url") or a.get("link") or a.get("content", {}).get("canonicalUrl", {}).get("url") or "#"
             pub = a.get("publisher") or a.get("source_name") or a.get("content", {}).get("provider", {}).get("displayName") or "Unknown"
-            
+
             item = {
                 "title": title,
                 "url": url,
                 "publisher": pub,
                 "enriched": False
             }
-            
+
             if i < 3 and not isinstance(sentiments[i], Exception):
                 s = sentiments[i]
                 c = categories[i]
-                
+
                 item["sentiment"] = s
                 item["category"] = c if not isinstance(c, Exception) else "General"
                 item["enriched"] = True
-                
+
                 # Calculate scalar for consensus
                 val = 0.0
                 if isinstance(s, dict):
                     if s.get("label") == 'positive': val = 1.0 * s.get("score", 0.0)
                     elif s.get("label") == 'negative': val = -1.0 * s.get("score", 0.0)
                 scalars.append(val)
-                
+
             enriched_articles.append(item)
 
         consensus_score = sum(scalars) / len(scalars) if scalars else 0.0
@@ -164,7 +164,7 @@ class SynergyDataProvider:
         if len(self.cache) >= self.max_cache_size:
             oldest_key = min(self.cache.keys(), key=lambda k: self.cache[k][0])
             del self.cache[oldest_key]
-        
+
         self.cache[cache_key] = (now, result)
         return result
 

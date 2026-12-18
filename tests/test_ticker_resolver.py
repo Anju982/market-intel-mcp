@@ -1,13 +1,15 @@
-import pytest
-import asyncio
 import os
-from app.core.ticker_resolver import TickerResolver, _derive_tickers
+
+import pytest
+
 from app.core.ticker_cache import TickerCache
+from app.core.ticker_resolver import TickerResolver, _derive_tickers
+
 
 @pytest.mark.asyncio
 async def test_alias_rules():
     resolver = TickerResolver()
-    
+
     test_cases = [
         ("chainlink", "LINK", "LINK-USD"),
         ("polkadot", "DOT", "DOT-USD"),
@@ -19,7 +21,7 @@ async def test_alias_rules():
         ("gold", "GOLD", "GC=F"),
         ("s&p 500", "SPX", "^GSPC"),
     ]
-    
+
     for user_input, expected_key, expected_yf in test_cases:
         result = await resolver.resolve(user_input)
         assert result["key"] == expected_key
@@ -29,7 +31,7 @@ async def test_alias_rules():
 @pytest.mark.asyncio
 async def test_dynamic_symbol_shortcut():
     resolver = TickerResolver()
-    
+
     test_cases = [
         ("TSM", "TSM", "TSM"),
         ("AMPL", "AMPL", "AMPL-USD"),
@@ -37,7 +39,7 @@ async def test_dynamic_symbol_shortcut():
         ("ADA", "ADA", "ADA-USD"),
         ("2222.SR", "2222.SR", "2222.SR"),
     ]
-    
+
     for user_input, expected_key, expected_yf in test_cases:
         result = await resolver.resolve(user_input)
         assert result["key"] == expected_key
@@ -56,7 +58,7 @@ async def test_vector_cache_round_trip():
     # First call — goes to Gemini or dynamic
     r1 = await resolver.resolve(query)
     assert r1["key"] == "AMPL"
-    
+
     # Second call — must come from cache
     r2 = await resolver.resolve(query)
     assert r2["matched_via"] == "vector_cache"
@@ -68,7 +70,7 @@ async def test_vector_cache_fuzzy():
     resolver = TickerResolver()
     # Seed cache
     await resolver.resolve("chainlink crypto")
-    
+
     # Fuzzy hit
     r = await resolver.resolve("chain link coin")
     assert r["key"] == "LINK"
@@ -81,16 +83,16 @@ def test_invalidate():
         import shutil
         shutil.rmtree(test_dir)
     cache = TickerCache(persist_dir=test_dir)
-    
+
     cache.store("ampleforth", {
         "key": "AMPL", "display": "AMPLUSD",
         "yf": "AMPL-USD", "fh": "BINANCE:AMPLUSDT",
         "confidence": "high", "matched_via": "alias"
     })
-    
+
     deleted = cache.invalidate("AMPL")
     assert deleted >= 1
-    
+
     result = cache.search("ampleforth")
     assert result is None
 
@@ -99,17 +101,17 @@ def test_derive_tickers():
     d1 = _derive_tickers("LINK")
     assert d1["yf"] == "LINK-USD"
     assert d1["fh"] == "BINANCE:LINKUSDT"
-    
+
     # Forex
     d2 = _derive_tickers("EURUSD")
     assert d2["yf"] == "EURUSD=X"
     assert d2["fh"] == "OANDA:EUR_USD"
-    
+
     # Equity
     d3 = _derive_tickers("AAPL")
     assert d3["yf"] == "AAPL"
     assert d3["fh"] == "AAPL"
-    
+
     # Table Match
     d4 = _derive_tickers("GOLD")
     assert d4["yf"] == "GC=F"

@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import os
-from typing import Optional
 
 from telegram.ext import Application, ApplicationBuilder, CommandHandler, ContextTypes
 
@@ -69,7 +68,7 @@ async def _error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> 
     logger.error(f"Exception while handling an update: {context.error}")
 
 
-def build_application() -> Optional[Application]:
+def build_application() -> Application | None:
     """Build the Telegram application, or None when no token is configured."""
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     if not token:
@@ -110,7 +109,7 @@ async def _watchdog_loop(tg_app: Application) -> None:
         await asyncio.sleep(WATCHDOG_INTERVAL_SECONDS)
 
 
-async def start_bot(tg_app: Application) -> Optional[asyncio.Task]:
+async def start_bot(tg_app: Application) -> asyncio.Task | None:
     """Start polling and the watchdog. Returns the watchdog task, if started."""
     try:
         await tg_app.initialize()
@@ -126,7 +125,7 @@ async def start_bot(tg_app: Application) -> Optional[asyncio.Task]:
     return watchdog_task
 
 
-async def stop_bot(tg_app: Application, watchdog_task: Optional[asyncio.Task] = None) -> None:
+async def stop_bot(tg_app: Application, watchdog_task: asyncio.Task | None = None) -> None:
     """Cancel the watchdog and shut the Telegram application down cleanly."""
     if watchdog_task is not None:
         watchdog_task.cancel()

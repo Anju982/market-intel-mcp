@@ -4,11 +4,11 @@ import json
 import logging
 import os
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import pandas as pd
 
-from app.config.config import CATEGORIES, SYMBOL_MAP
+from app.config.config import CATEGORIES
 from app.core import technical
 from app.core import yfinance as yf_core
 from app.core.ai_provider import get_ai_client
@@ -27,7 +27,7 @@ RANGE_DELTAS = {
     "5Y": timedelta(days=365 * 5),
 }
 
-MCP_TOOLS: List[Dict[str, Any]] = [
+MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "resolve_ticker",
         "description": "Resolve a natural-language asset name, brand, commodity, index, or symbol (e.g. 'gold', 'saudi aramco', 'nat gas', 'btc') into canonical Yahoo Finance and Finnhub tickers.",
@@ -168,11 +168,11 @@ MCP_TOOLS: List[Dict[str, Any]] = [
 ]
 
 
-def _json_result(payload: Any) -> List[Dict[str, Any]]:
+def _json_result(payload: Any) -> list[dict[str, Any]]:
     return [{"type": "text", "text": json.dumps(payload, default=str, indent=2)}]
 
 
-async def _resolve_or_raise(query: str) -> Dict[str, Any]:
+async def _resolve_or_raise(query: str) -> dict[str, Any]:
     if not query or not query.strip():
         raise ValueError("Missing required 'query' parameter.")
     resolver = get_ticker_resolver()
@@ -192,10 +192,10 @@ def _resolve_category(display_symbol: str) -> str:
 
 async def call_mcp_tool(
     name: str,
-    arguments: Optional[Dict[str, Any]] = None,
+    arguments: dict[str, Any] | None = None,
     news_store: Any = None,
     price_store: Any = None,
-) -> Tuple[List[Dict[str, Any]], bool]:
+) -> tuple[list[dict[str, Any]], bool]:
     """Execute a Market Tracker MCP tool and return (content_blocks, is_error)."""
     args = arguments or {}
 
@@ -391,7 +391,7 @@ async def call_mcp_tool(
                 if image_path and os.path.exists(image_path):
                     os.remove(image_path)
 
-            content: List[Dict[str, Any]] = [
+            content: list[dict[str, Any]] = [
                 {
                     "type": "text",
                     "text": json.dumps(
@@ -424,4 +424,4 @@ async def call_mcp_tool(
 
     except Exception as e:
         logger.error(f"MCP tool '{name}' failed: {e}")
-        return [{"type": "text", "text": f"Tool '{name}' error: {str(e)}"}], True
+        return [{"type": "text", "text": f"Tool '{name}' error: {e!s}"}], True

@@ -1,14 +1,13 @@
-import sys
-import os
-import json
 import argparse
-import asyncio
-from typing import List, Dict, Any
+import json
+import os
+import sys
 
 # Ensure we can import app
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core.ticker_cache import TickerCache
+
 
 def main():
     parser = argparse.ArgumentParser(description="Ticker Cache Admin CLI")
@@ -35,7 +34,7 @@ def main():
     imp_parser.add_argument("input", help="Input file path")
 
     args = parser.parse_args()
-    
+
     cache = TickerCache()
 
     if args.command == "stats":
@@ -56,7 +55,7 @@ def main():
         if not cache.collection:
             print("Cache not initialized.")
             return
-            
+
         results = cache.collection.get()
         export_data = []
         for i in range(len(results["ids"])):
@@ -65,7 +64,7 @@ def main():
                 "document": results["documents"][i],
                 "metadata": results["metadatas"][i]
             })
-            
+
         with open(args.output, "w") as f:
             json.dump(export_data, f, indent=2)
         print(f"Exported {len(export_data)} entries to {args.output}")
@@ -74,14 +73,14 @@ def main():
         if not cache.collection:
             print("Cache not initialized.")
             return
-            
-        with open(args.input, "r") as f:
+
+        with open(args.input) as f:
             import_data = json.load(f)
-            
+
         ids = [item["id"] for item in import_data]
         docs = [item["document"] for item in import_data]
         metas = [item["metadata"] for item in import_data]
-        
+
         cache.collection.upsert(ids=ids, documents=docs, metadatas=metas)
         print(f"Imported {len(import_data)} entries from {args.input}")
 

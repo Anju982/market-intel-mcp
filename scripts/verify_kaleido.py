@@ -1,6 +1,8 @@
 import os
-import plotly.graph_objects as go
 import sys
+
+import plotly.graph_objects as go
+
 
 def verify_kaleido():
     print("Verifying Kaleido installation...")
@@ -22,7 +24,7 @@ def verify_kaleido():
     print("Attempting to generate a test chart and save as PNG...")
     fig = go.Figure(data=[go.Scatter(y=[1, 3, 2], name="Test")])
     fig.update_layout(title="Kaleido Verification Chart")
-    
+
     test_file = "test_kaleido_output.png"
     try:
         fig.write_image(test_file)
