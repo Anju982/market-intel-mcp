@@ -19,8 +19,14 @@ except ImportError:
     CHROMADB_AVAILABLE = False
 
 
+DEFAULT_PERSIST_DIR = "./data/ticker_cache"
+
+
 class TickerCache:
-    def __init__(self, persist_dir: str = "./data/ticker_cache", max_l1_size: int = 1000, max_threads: int = 2):
+    def __init__(self, persist_dir: Optional[str] = None, max_l1_size: int = 1000, max_threads: int = 2):
+        # TICKER_CACHE_DIR lets tests and one-off tooling point at a throwaway
+        # directory instead of mutating the live cache under ./data.
+        persist_dir = persist_dir or os.getenv("TICKER_CACHE_DIR") or DEFAULT_PERSIST_DIR
         self.persist_dir = persist_dir
         self.collection = None
         

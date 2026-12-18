@@ -44,12 +44,15 @@ async def test_dynamic_symbol_shortcut():
         assert result["yf"] == expected_yf
         # Dynamic symbol check - can be vector_cache or alias depending on seed data
         assert result["matched_via"] in ["vector_cache", "alias", "dynamic_symbol"]
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_vector_cache_round_trip():
+    # "ampleforth token" matches no alias rule, so the first resolve falls
+    # through to the configured LLM provider. Needs real credentials + network.
     resolver = TickerResolver()
     # Ensure cache is clear for this test or use a unique string
     query = "ampleforth token"
-    
+
     # First call — goes to Gemini or dynamic
     r1 = await resolver.resolve(query)
     assert r1["key"] == "AMPL"
