@@ -1,115 +1,148 @@
-# Market Tracker (GCP Optimized)
+# Market Tracker
 
-A real-time market backend built with FastAPI that tracks live prices for Commodities, Bonds, Indices, and Cryptocurrencies, accessible via Telegram.
+[![CI](https://github.com/Anju982/market-tracker-telegrambot/actions/workflows/ci.yml/badge.svg)](https://github.com/Anju982/market-tracker-telegrambot/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Code style: ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
-### 📸 Telegram Bot & Market AI
-Live global market tracking via Telegram with multimodal insight synthesis.
+Real-time market tracking for commodities, bonds, indices, crypto and
+equities — with AI-enriched news, technical analysis, chart vision and
+geopolitical OSINT, delivered over Telegram, HTTP and MCP.
 
-## 🚀 Key Features
-- **Real-time Feeds**: Live prices from Finnhub & Yahoo Finance.
-- **Natural Language Ticker Resolution**: Supports queries like `/price natural gas` or `saudi aramco` via a smart resolver with **dynamic search discovery**, selectable LLM fallback, and ChromaDB vector caching.
-- **Serverless NLP Enrichment**: Integrated Hugging Face Inference API for real-time sentiment analysis and sector categorization without local memory overhead.
-- **Dynamic Learning**: The bot automatically "discovers" tickers for brands (e.g., "Sony", "Starbucks") using market search and caches them for future O(1) retrieval.
-- **Telegram Interface**: Comprehensive suite of commands for market data and analysis.
-- **Selectable AI Provider**: Switch between **Ollama Cloud** (`https://ollama.com/api`, default) and **Google Gemini** via `.env` (`AI_PROVIDER`) or `/provider` at runtime.
-- **Hermes Agent MCP Supporter**: Exposes market data, technicals, chart vision, and OSINT tools via MCP (`POST /mcp` HTTP and `python -m app.mcp.server` stdio) with a ready-to-install skill in [hermes/SKILL.md](hermes/SKILL.md).
-- **Multimodal AI**: Technical chart analysis via Ollama Cloud Vision (`qwen3-vl:235b-cloud`) or Gemini.
-- **Market Intelligence**: Automated news synthesis and interactive analyst chat.
+Built to run 24/7 on a **GCP e2-micro free tier instance** (1 GB RAM), which
+is why NLP is serverless, data is fetched on demand, and caches are small.
 
-## 🤖 Bot Commands
-- `/price <asset>` - Get real-time price and summary.
-- `/news <asset>` - Fetch 15 latest news articles with AI sentiment and sector tags.
-- `/mood <asset>` - Get a high-density "vibe check" (Aggregated News + Technical Sentiment).
-- `/aliases` - List all pre-defined and cached market aliases.
-- `/intel <asset>` - Generate AI market intelligence synthesis.
-- `/analyze <asset>` - Detailed technical and fundamental analysis.
-- `/vision <asset>` - Multimodal AI analysis of technical charts.
-- `/chart <asset>` - Generate a high-resolution technical chart.
-- `/chat <query>` - Interactive chat with the Market AI Analyst.
-- `/resolve <name>` - Test the ticker resolution logic.
-- `/calendar` - View upcoming economic events.
-- `/dividends <asset>` - Check dividend history and yield.
-- `/sentiment <asset>` - Analyze analyst ratings and AI news sentiment.
-- `/movers` - List top market gainers and losers.
-- `/provider` - View or switch active AI provider (`ollama` / `gemini`) and Ollama Cloud models.
+## Three surfaces, one process
 
-## 🛠️ Quick Start
-1. **Env Setup**: Copy `.env.example` to `.env` and fill in:
-   - `TELEGRAM_BOT_TOKEN`
-   - `AI_PROVIDER` (`ollama` or `gemini`)
-   - `OLLAMA_API_KEY` (plus optional `OLLAMA_MODEL`, `OLLAMA_VISION_MODEL`) and/or `GEMINI_API_KEY`
-   - `HUGGINGFACE_TOKEN`
-   - `FinHubAPI`
-2. **Install**: `pip install -r requirements.txt`
-3. **Run**: `./start.sh` (Starts the FastAPI backend & Telegram Bot)
+| Surface | Entry point | What it's for |
+| --- | --- | --- |
+| **Telegram bot** | `/price`, `/intel`, `/vision`, … | The primary interface — 20 commands |
+| **HTTP API** | `http://localhost:8000/docs` | 15 endpoints, including the `/api/hydrate` analysis pipeline |
+| **MCP server** | `POST /mcp`, `python -m app.mcp.server` | 10 tools for [Hermes Agent](docs/integrations/hermes-agent.md) |
 
-2. **Run with Docker Compose:**
-   ```bash
-   docker-compose up --build
-   ```
-   - Dashboard: `http://localhost:8501`
-   - API Docs: `http://localhost:8000/docs`
+> There is no frontend in this repo. `ALLOWED_ORIGINS` and `BACKEND_URL`
+> exist for an external consumer.
 
-## ☁️ Deployment on GCP Free Tier (Compute Engine)
+## Features
 
-The best way to run this for free 24/7 is on a **Google Compute Engine `e2-micro`** instance.
+- **Natural-language ticker resolution** — `/price natural gas` or
+  `saudi aramco` resolve through a seven-stage pipeline: 189 alias rules, a
+  canonical table, a ChromaDB vector cache, regex derivation, `yfinance`
+  search discovery, then an LLM fallback. Results from the expensive stages
+  are cached, so each novel query costs once.
+- **Selectable AI provider** — Ollama Cloud (default) or Google Gemini,
+  switchable at runtime with `/provider` without a restart.
+- **Serverless NLP** — FinBERT sentiment and zero-shot sector tagging via the
+  Hugging Face Inference API, so no model is ever loaded locally.
+- **Multimodal chart analysis** — renders a candlestick chart and reasons
+  over it for support, resistance and a recommendation.
+- **Geopolitical OSINT** — composite threat scoring from GDELT conflict
+  events, ACLED fatalities and X/Twitter keyword velocity, with a flash-alert
+  watchdog.
 
-1. **Create an Instance:**
-   - **Region:** `us-central1` (Iowa), `us-west1` (Oregon), or `us-east1` (South Carolina).
-   - **Machine Type:** `e2-micro` (2 vCPU, 1GB RAM).
-   - **Firewall:** Allow HTTP traffic.
+## Quick start
 
-2. **Setup on VM:**
-   ```bash
-   sudo apt-get update
-   sudo apt-get install -y docker.io docker-compose
-   ```
-
-3. **Deploy:**
-   - Clone the repo on the VM.
-   - Run `docker-compose up -d`.
-
-## 🛠 Project Structure
-
-- **`main.py`**: Optimized FastAPI backend managing API endpoints, background tasks, and the `/api/hydrate` orchestration pipeline.
-- **`app/bot/telegram_bot.py`**: Implementation of the Telegram bot interface and command handlers.
-- **`app/core/ticker_resolver.py`**: Smart ticker resolution with alias rules, dynamic derivation, and LLM fallback.
-- **`app/core/ticker_cache.py`**: Local ChromaDB vector cache for instant ticker resolution.
-- **`app/core/nlp_service.py`**: Asynchronous client for Hugging Face serverless NLP (Sentiment, Categorization).
-- **`PricesStore.py`**: In-memory store for live market prices.
-- **`WebSocket.py`**: Persistent WebSocket connection to Finnhub.
-- **`news.py` & `NewsStore.py`**: Fetches and manages real-time news articles.
-- **`historical.py`**: Fetches historical data using Yahoo Finance.
-- **`technical.py`**: Computes and visualizes technical indicators.
-- **`intelligence.py`**: Synthesizes market signals, news, and macro factors using Gemini.
-- **`vision_agent.py`**: Automated chart generation and multimodal vision reasoning via Gemini.
-
-## 🛠 Tech Stack
-- **Backend:** FastAPI, `websockets`, `yfinance`, `huggingface-hub`.
-- **Bot Framework:** `python-telegram-bot`.
-- **AI Models:** Ollama Cloud (`gpt-oss:120b`, `qwen3-vl:235b-cloud`) or Gemini (`gemini-2.5-flash`), Hugging Face (`FinBERT`, `BART`).
-- **Vector Database:** ChromaDB (for ticker caching).
-- **Frontend:** Streamlit, `plotly`.
-- **Infrastructure:** Docker, GCP (e2-micro).
-
-## 🔧 Troubleshooting
-
-### 📊 Kaleido Chrome Error
-If you see `Chart error: Kaleido requires Google Chrome to be installed` (especially on a GCP server or Docker), it means the system is missing the headless browser needed for chart rendering.
-
-**Fix for Docker:**
-The provided `Dockerfile` already includes the necessary dependencies. Ensure you rebuild your image:
 ```bash
-docker-compose up --build -d
+git clone https://github.com/Anju982/market-tracker-telegrambot.git
+cd market-tracker-telegrambot
+make install
+cp .env.example .env     # then fill it in
+./start.sh
 ```
 
-**Fix for GCP VM (Non-Docker):**
-Run the following commands on your server:
+You need `TELEGRAM_BOT_TOKEN` and `FinHubAPI` at minimum, plus one AI
+provider key. [`docs/configuration.md`](docs/configuration.md) lists every
+variable and what degrades without it.
+
+### Docker
+
 ```bash
-sudo apt-get update && sudo apt-get install -y libnss3 libatk-bridge2.0-0 libcups2 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libxkbcommon0 libpango-1.0-0 libcairo2 libasound2 libpangocairo-1.0-0 libxshmfence1 libx11-xcb1 xvfb
-pip install kaleido==1.2.0
-plotly_get_chrome
+cp .env.example .env     # then fill it in
+docker compose up --build -d
 ```
 
-**Verify:**
-Run `python3 scripts/verify_kaleido.py` to confirm the fix.
+API docs land at `http://localhost:8000/docs`. See the
+[deployment guide](docs/guides/docker-deployment.md) for GCP instructions.
+
+## Bot commands
+
+| Command | Description |
+| --- | --- |
+| `/price <asset>` | Real-time price and summary |
+| `/news <asset>` | 15 latest articles with AI sentiment and sector tags |
+| `/mood <asset>` | Vibe check: aggregated news plus technical sentiment |
+| `/intel <asset>` | AI market intelligence synthesis |
+| `/analyze <asset>` | Detailed technical and fundamental analysis |
+| `/vision <asset>` | Multimodal AI analysis of the technical chart |
+| `/chart <asset>` | High-resolution technical chart |
+| `/chat <query>` | Interactive chat with the market analyst |
+| `/sentiment <asset>` | Analyst ratings and AI news sentiment |
+| `/dividends <asset>` | Dividend history and yield |
+| `/movers` | Top gainers and losers |
+| `/calendar` | Upcoming economic events |
+| `/monitor` | Geopolitical OSINT threat assessment |
+| `/world` | Full situational-awareness digest |
+| `/resolve <name>` | Inspect the ticker resolution pipeline |
+| `/aliases` | List known market aliases |
+| `/provider` | View or switch the active AI provider |
+
+## Project layout
+
+```
+app/
+├── api/          HTTP routers; deps.py holds shared stores and symbol helpers
+├── bot/          telegram_bot.py = handlers, application.py = wiring
+├── config/       Symbol maps and categories
+├── core/         Market data, analysis, AI providers, osint/ monitors
+├── internal/     In-process stores for prices, news and OSINT signals
+├── mcp/          Tool definitions, JSON-RPC protocol, stdio server
+└── services/     main.py: create_app() and the lifespan
+docs/             Guides, integrations, configuration, design history
+hermes/           Hermes Agent skill and config template
+scripts/          Cache admin and environment verification
+tests/            pytest suite
+```
+
+Architecture, data flow and caching are documented in
+[`docs/architecture.md`](docs/architecture.md).
+
+## Development
+
+```bash
+make dev      # deps + pre-commit hooks + blame config
+make test     # suite, skipping tests that need live credentials
+make lint     # exactly what CI runs
+make format   # apply ruff fixes
+```
+
+`make help` lists everything. See [CONTRIBUTING.md](CONTRIBUTING.md) for
+conventions, and [AGENTS.md](AGENTS.md) if you are pointing an AI assistant
+at this repo.
+
+## Tech stack
+
+**Backend** FastAPI · uvicorn · `websockets` · yfinance · pandas
+**Bot** python-telegram-bot
+**AI** Ollama Cloud (`gpt-oss:120b`, `qwen3-vl:235b-cloud`) or Gemini
+(`gemini-2.5-flash`) · Hugging Face (FinBERT, BART)
+**Storage** ChromaDB vector cache · in-memory stores
+**Charts** Plotly · Kaleido
+**Infra** Docker · GCP e2-micro
+
+## Troubleshooting
+
+**`Chart error: Kaleido requires Google Chrome to be installed`** — Kaleido
+1.0+ no longer bundles Chromium. The `Dockerfile` already handles this;
+rebuild with `docker compose up --build -d`. For a bare VM, follow
+[`docs/guides/kaleido-chrome-fix.md`](docs/guides/kaleido-chrome-fix.md) and
+verify with `python scripts/verify_kaleido.py`.
+
+**Bot does not respond** — `TELEGRAM_BOT_TOKEN` is unset or invalid. The API
+still serves; the logs say `TELEGRAM_BOT_TOKEN not found!`.
+
+**AI commands return "Offline"** — the active provider's key is missing.
+Check `GET /health` for the resolved provider and model.
+
+## License
+
+[MIT](LICENSE)

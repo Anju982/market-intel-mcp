@@ -23,7 +23,14 @@ price_store = PricesStore()
 news_store = NewsStore(api_token=FINHUB_API_KEY)
 
 # ── Response caches ───────────────────────────────────────────────────────────
-# Kept small deliberately: the target deployment is a GCP e2-micro with 1GB RAM.
+# Both are read-through with a TTL check on lookup, and neither is evicted:
+# the periodic cleanup task was commented out of the lifespan when the service
+# moved to on-demand fetching. Keys come from user input in both cases — the
+# unvalidated `range` query param for historical_cache, and any symbol string
+# for intelligence_cache — so entry count is not bounded by SYMBOL_MAP.
+# MAX_CACHE_ENTRIES is the cap the removed task enforced; it is currently
+# unused and kept as the knob for whatever reinstates eviction.
+# See docs/architecture.md.
 historical_cache: dict[tuple[str, str], tuple] = {}
 intelligence_cache: dict[str, tuple] = {}
 

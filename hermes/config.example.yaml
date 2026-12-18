@@ -13,9 +13,9 @@ mcp_servers:
   # Option B (Standalone stdio subprocess managed by Hermes Agent):
   # Use this if you don't want to keep the FastAPI server running separately.
   # market_tracker_stdio:
-  #   command: "/home/ironside/Projects/market-tracker-telegrambot/.venv/bin/python"
+  #   command: "/path/to/market-tracker-telegrambot/.venv/bin/python"
   #   args:
   #     - "-m"
   #     - "app.mcp.server"
   #   env:
-  #     PYTHONPATH: "/home/ironside/Projects/market-tracker-telegrambot"
+  #     PYTHONPATH: "/path/to/market-tracker-telegrambot"

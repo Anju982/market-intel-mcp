@@ -1,3 +1,5 @@
+> **Historical document.** Written before the feature was built and not maintained since. Module paths and behaviour may have changed; see [docs/architecture.md](../../architecture.md) and the code for current state.
+
 # Design Spec: OSINT Geopolitical & "Pizza Index" Monitor (v2 - Resource Optimized)
 
 ## 1. Overview

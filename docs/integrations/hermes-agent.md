@@ -20,16 +20,27 @@ hermes mcp add market_tracker --url "http://localhost:8000/mcp"
 ```
 Or paste Option A from `hermes/config.example.yaml` into `~/.hermes/config.yaml`.
 
-If exposing over a LAN and you want authentication, set `HERMES_MCP_TOKEN` in `.env` and pass `Authorization: Bearer <token>` in `~/.hermes/config.yaml`.
+> **The endpoint is unauthenticated unless you set a token.** When
+> `HERMES_MCP_TOKEN` is unset the bearer check is skipped entirely, so
+> anything that can reach port 8000 can call every market and OSINT tool.
+> Set it in `.env` and pass `Authorization: Bearer <token>` in
+> `~/.hermes/config.yaml` before binding beyond localhost.
 
 ### Option B: Stdio Transport (Self-contained Subprocess)
-If you want Hermes to launch Market Tracker on demand without running the FastAPI server:
+If you want Hermes to launch Market Tracker on demand without running the FastAPI server.
+
+If the project is installed (`pip install -e .`), use the console script — no `PYTHONPATH` needed:
+```bash
+hermes mcp add market_tracker_stdio --command "market-tracker-mcp"
+```
+
+Otherwise invoke the module directly:
 ```bash
 hermes mcp add market_tracker_stdio \
-  --command "/home/ironside/Projects/market-tracker-telegrambot/.venv/bin/python" \
+  --command "/path/to/market-tracker-telegrambot/.venv/bin/python" \
   --args "-m" "app.mcp.server"
 ```
-Ensure `PYTHONPATH` points to the repo root (as shown in `hermes/config.example.yaml`).
+In that case `PYTHONPATH` must point at the repo root, as shown in `hermes/config.example.yaml`.
 
 ## 3. Verify Connection
 ```bash

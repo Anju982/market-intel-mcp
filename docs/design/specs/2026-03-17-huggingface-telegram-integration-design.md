@@ -1,3 +1,5 @@
+> **Historical document.** Written before the feature was built and not maintained since. Module paths and behaviour may have changed; see [docs/architecture.md](../../architecture.md) and the code for current state.
+
 # Design Spec: Hugging Face Telegram Integration
 **Date:** 2026-03-17  
 **Status:** Approved
