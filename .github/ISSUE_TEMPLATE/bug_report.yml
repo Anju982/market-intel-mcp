@@ -1,0 +1,64 @@
+name: Bug report
+description: Something behaves differently than documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start with `./start.sh`
+        2. Send `/price natural gas`
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Paste the traceback or log output. Redact API keys.
+      render: shell
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Which surface
+      options:
+        - Telegram bot
+        - HTTP API
+        - MCP (Hermes Agent)
+        - OSINT monitor
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "git rev-parse --short HEAD"
+
+  - type: dropdown
+    id: ai-provider
+    attributes:
+      label: Active AI provider
+      options:
+        - ollama
+        - gemini
+        - none configured
+        - not relevant
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "Python 3.12 on Fedora 41, running via docker compose"

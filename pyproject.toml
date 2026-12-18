@@ -45,6 +45,9 @@ app = ["core/osint/*.json"]
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
+# Make `app` importable from a bare `pytest` invocation, which (unlike
+# `python -m pytest`) does not put the working directory on sys.path.
+pythonpath = ["."]
 addopts = "-ra --strict-markers --strict-config"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
