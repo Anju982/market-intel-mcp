@@ -14,7 +14,7 @@ from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
 from app.core import technical
 from app.core.ticker_resolver import get_ticker_resolver, get_cached_aliases_display
-from app.core.WebSocket import WebSocketManager
+from app.core.websocket_manager import WebSocketManager
 from app.core import yfinance as yf_core
 from app.core.nlp_service import NLPService
 from app.core.synergy_provider import get_synergy_provider

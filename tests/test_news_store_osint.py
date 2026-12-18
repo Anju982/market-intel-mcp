@@ -1,5 +1,5 @@
 import pytest
-from app.internal.NewsStore import NewsStore, OSINTSignal
+from app.internal.news_store import NewsStore, OSINTSignal
 from datetime import datetime, timezone, timedelta
 import uuid
 

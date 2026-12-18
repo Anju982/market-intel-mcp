@@ -13,13 +13,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config.config import SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
-from app.internal.PricesStore import PricesStore
-from app.internal.NewsStore import NewsStore
+from app.internal.prices_store import PricesStore
+from app.internal.news_store import NewsStore
 from app.core.historical import get_historical_prices
 from app.core.ai_provider import get_ai_client
 from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
-from app.core.WebSocket import WebSocketManager
+from app.core.websocket_manager import WebSocketManager
 from app.core import technical
 from app.mcp import MCP_TOOLS, handle_mcp_message
 from fastapi.staticfiles import StaticFiles

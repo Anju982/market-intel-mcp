@@ -7,8 +7,8 @@ from typing import Any, TextIO
 
 from dotenv import load_dotenv
 
-from app.internal.NewsStore import NewsStore
-from app.internal.PricesStore import PricesStore
+from app.internal.news_store import NewsStore
+from app.internal.prices_store import PricesStore
 from app.mcp.protocol import handle_mcp_message
 
 logger = logging.getLogger(__name__)

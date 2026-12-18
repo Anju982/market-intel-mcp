@@ -7,7 +7,7 @@ from typing import List, Dict, Optional
 
 from app.core.osint.twitter_monitor import TwitterMonitor
 from app.core.osint.global_monitor import GlobalMonitor
-from app.internal.NewsStore import NewsStore
+from app.internal.news_store import NewsStore
 
 logger = logging.getLogger(__name__)
 

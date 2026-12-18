@@ -322,7 +322,7 @@ async def call_mcp_tool(
 
         if name == "get_osint_threat_assessment":
             from app.core.osint.monitor_manager import MonitorManager
-            from app.internal.NewsStore import NewsStore
+            from app.internal.news_store import NewsStore
 
             store = news_store or NewsStore(api_token=os.getenv("FinHubAPI") or "")
             manager = MonitorManager(store)
