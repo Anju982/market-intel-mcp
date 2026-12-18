@@ -50,6 +50,8 @@ def main() -> None:
         format="%(asctime)s [%(levelname)s] %(message)s",
         stream=sys.stderr,
     )
+    # httpx logs full request URLs at INFO, which can include credentials.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     load_dotenv()
 
     finhub_key = os.getenv("FinHubAPI") or ""

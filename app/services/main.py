@@ -19,6 +19,11 @@ from app.bot.application import build_application, start_bot, stop_bot
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
+# httpx logs every request URL at INFO. python-telegram-bot puts the bot token
+# in the URL path, so leaving this at INFO writes the token into the logs on
+# every API call. Raise the threshold rather than redacting after the fact.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 load_dotenv()
 
 

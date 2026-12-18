@@ -1,32 +1,39 @@
 # syntax=docker/dockerfile:1
-# Offloads the browser/OS dependency build time
+
+# The Playwright image ships the system libraries headless Chrome needs.
+# Kaleido 1.x no longer bundles Chromium, so chart rendering depends on them;
+# see docs/guides/kaleido-chrome-fix.md.
 FROM mcr.microsoft.com/playwright/python:v1.44.0-jammy
 
-# Set working directory
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    APP_HOME=/home/appuser
+
 WORKDIR /app
 
-# Copy requirements first for better caching
+# Dependencies first, so edits to application code do not invalidate this layer.
 COPY requirements.txt .
-
-# Use BuildKit cache mounts for pip and combine with Chrome fetch
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r requirements.txt && \
-    yes | plotly_get_chrome
+    pip install -r requirements.txt
 
-# Copy the application code
-COPY . .
+# Run as a non-root user. Chrome is fetched *as that user* so it lands in a
+# HOME the runtime user can actually read.
+RUN useradd --create-home --home-dir "$APP_HOME" --shell /bin/bash appuser \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app
 
-# Create data directory for persistence
-RUN mkdir -p /app/data && chmod 777 /app/data
+USER appuser
+ENV HOME=$APP_HOME
 
-# Ensure the start script is executable
-RUN chmod +x start.sh
+RUN yes | plotly_get_chrome
 
-# Expose FastAPI port
+COPY --chown=appuser:appuser . .
+
 EXPOSE 8000
 
-# Set environment variables
-ENV PYTHONUNBUFFERED=1
+# start.sh warns about missing credentials, then execs uvicorn.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"
 
-# Run the start script
 CMD ["./start.sh"]
