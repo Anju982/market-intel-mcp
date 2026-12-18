@@ -41,7 +41,7 @@ One of these is needed for `/intel`, `/analyze`, `/vision`, `/chat`,
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ALLOWED_ORIGINS` | *(unset)* | Comma-separated CORS origins. **Unset yields `[""]`, which blocks every browser origin.** Set it explicitly if a frontend needs access. Avoid `*`, since `allow_credentials=True` is on. |
-| `BACKEND_URL` | `http://localhost:8000` | Advertised base URL for external consumers. |
+| `BACKEND_URL` | `http://localhost:8000` | Reserved. Declared for an external consumer; no code reads it. |
 | `HERMES_MCP_TOKEN` | *(unset)* | Bearer token for `POST /mcp`. **When unset the auth check is skipped entirely and the MCP endpoint is open.** Set it before exposing port 8000 beyond localhost. |
 
 ## OSINT monitor
@@ -54,8 +54,8 @@ breaking them.
 | `TWITTER_SESSION_COOKIES` | `twikit` session JSON for X/Twitter keyword velocity. |
 | `ACLED_API_KEY` | [ACLED](https://acleddata.com/api-data-access/) conflict-event data. |
 | `ACLED_EMAIL` | Registered ACLED email; required alongside the key. |
-| `GOOGLE_MAPS_API_KEY` | Places busyness signals. |
-| `MARINE_TRAFFIC_API_KEY` | AIS vessel data. |
+| `GOOGLE_MAPS_API_KEY` | Reserved for Places busyness signals; not read by any code yet. |
+| `MARINE_TRAFFIC_API_KEY` | Reserved for AIS vessel data; not read by any code yet. |
 
 ## Testing
 

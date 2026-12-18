@@ -50,10 +50,10 @@ Pin `kaleido` to a specific version if preferred, but not strictly necessary wit
 ## Verification & Testing
 1. **Rebuild the Docker image**:
    ```bash
-   docker build -t commodity-tracker .
+   docker build -t market-tracker .
    ```
 2. **Run a test script** inside the container to verify chart generation:
    ```bash
-   docker run --rm commodity-tracker python3 -c "import plotly.graph_objects as go; fig = go.Figure(data=[go.Scatter(y=[2, 1, 3])]); fig.write_image('test.png')"
+   docker run --rm market-tracker python3 -c "import plotly.graph_objects as go; fig = go.Figure(data=[go.Scatter(y=[2, 1, 3])]); fig.write_image('test.png')"
    ```
    If no error occurs, the fix is successful.

@@ -17,11 +17,16 @@ COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -r requirements.txt
 
-# Run as a non-root user. Chrome is fetched *as that user* so it lands in a
-# HOME the runtime user can actually read.
-RUN useradd --create-home --home-dir "$APP_HOME" --shell /bin/bash appuser \
+# Run as a non-root user, pinned to uid 1000 so the bind-mounted ./data stays
+# writable for the typical host user. The base image already owns uid 1000 as
+# `pwuser`, so remove it first — only its system libraries are used here, not
+# Playwright itself. Chrome is fetched *as* the runtime user below, so it lands
+# in a HOME that user can read; fetching it as root would leave kaleido unable
+# to find it.
+RUN userdel --remove pwuser 2>/dev/null || true; \
+    useradd --create-home --home-dir "$APP_HOME" --uid 1000 --shell /bin/bash appuser \
     && mkdir -p /app/data \
-    && chown -R appuser:appuser /app
+    && chown -R appuser:appuser /app "$APP_HOME"
 
 USER appuser
 ENV HOME=$APP_HOME

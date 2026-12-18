@@ -24,7 +24,7 @@ Open `.env` and fill in your API keys:
 ### 2. Build and Start
 Run the following command to build the image and start the container in detached mode:
 ```bash
-docker-compose up --build -d
+docker compose up --build -d
 ```
 
 ### 3. Verify the Deployment
@@ -39,13 +39,13 @@ docker-compose up --build -d
 ### Viewing Logs
 To see real-time logs from the container:
 ```bash
-docker-compose logs -f
+docker compose logs -f
 ```
 
 ### Stopping the App
 To stop and remove the containers:
 ```bash
-docker-compose down
+docker compose down
 ```
 
 ### Data Persistence
@@ -54,7 +54,7 @@ The Ticker Resolution cache (ChromaDB) is stored in the `./data` directory on yo
 ### Resetting the Cache
 If you need to clear the ticker cache, you can delete the contents of the local `./data/ticker_cache` folder or use the `scripts/cache_admin.py` inside the container:
 ```bash
-docker-compose exec commodity-tracker python scripts/cache_admin.py stats
+docker compose exec market-tracker python scripts/cache_admin.py stats
 ```
 
 ## 🔄 Updating & Rebuilding
@@ -63,7 +63,7 @@ When you make changes to the source code, you need to rebuild the Docker image f
 
 1. **Rebuild & Restart**:
    ```bash
-   docker-compose up --build -d
+   docker compose up --build -d
    ```
    *Note: Using the `--build` flag ensures that Docker picks up any changes in your code or `requirements.txt`.*
 
