@@ -1,0 +1,427 @@
+import asyncio
+import base64
+import json
+import logging
+import os
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+
+from app.config.config import CATEGORIES, SYMBOL_MAP
+from app.core import technical
+from app.core import yfinance as yf_core
+from app.core.ai_provider import get_ai_client
+from app.core.historical import get_historical_prices
+from app.core.intelligence import get_intelligence_engine
+from app.core.ticker_resolver import get_ticker_resolver
+from app.core.vision_agent import get_vision_agent
+
+logger = logging.getLogger(__name__)
+
+RANGE_DELTAS = {
+    "1M": timedelta(days=30),
+    "3M": timedelta(days=90),
+    "6M": timedelta(days=180),
+    "1Y": timedelta(days=365),
+    "5Y": timedelta(days=365 * 5),
+}
+
+MCP_TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "resolve_ticker",
+        "description": "Resolve a natural-language asset name, brand, commodity, index, or symbol (e.g. 'gold', 'saudi aramco', 'nat gas', 'btc') into canonical Yahoo Finance and Finnhub tickers.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Asset name or ticker query"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "get_market_price",
+        "description": "Get current price, previous close, percentage change, currency, exchange, and market cap for a commodity, index, crypto, bond, or equity.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Asset name or ticker (e.g. 'GOLD', 'BTC', 'AAPL')"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "get_market_news",
+        "description": "Fetch latest market news enriched with FinBERT sentiment and sector tags. Omit query for general global market news.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Optional asset name or ticker"},
+                "limit": {"type": "integer", "description": "Max articles to return (default 10)", "default": 10},
+            },
+        },
+    },
+    {
+        "name": "get_market_mood",
+        "description": "Get a high-density market vibe check combining news sentiment consensus and technical posture (price vs SMA20/RSI).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Asset name or ticker"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "get_technical_analysis",
+        "description": "Compute technical indicators (SMA 20, SMA 50, EMA 20, RSI 14, Bollinger Bands) and recent price trend for an asset.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Asset name or ticker"},
+                "range": {
+                    "type": "string",
+                    "description": "Historical lookback window",
+                    "enum": ["1M", "3M", "6M", "1Y", "5Y"],
+                    "default": "3M",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "get_market_intelligence",
+        "description": "Generate an AI-synthesized market intelligence briefing combining search signals, NLP sentiment, and historical price context.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Asset name or ticker"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "get_osint_threat_assessment",
+        "description": "Fetch global geopolitical OSINT monitor data (GDELT conflict events, ACLED fatalities, X/Twitter velocity) with composite threat level/score and AI synthesis.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "refresh": {
+                    "type": "boolean",
+                    "description": "Force live OSINT refresh instead of 20-minute cache",
+                    "default": False,
+                },
+                "include_ai_brief": {
+                    "type": "boolean",
+                    "description": "Include AI-synthesized geopolitical threat brief",
+                    "default": True,
+                },
+            },
+        },
+    },
+    {
+        "name": "generate_chart_and_vision",
+        "description": "Generate a candlestick technical chart PNG and optionally analyze it using the configured Vision AI model (Ollama Cloud or Gemini).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Asset name or ticker"},
+                "range": {
+                    "type": "string",
+                    "enum": ["1M", "3M", "6M", "1Y"],
+                    "default": "3M",
+                },
+                "analyze": {
+                    "type": "boolean",
+                    "description": "Run multimodal Vision AI analysis on the rendered chart",
+                    "default": True,
+                },
+                "indicators": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Technical overlays to plot (default: SMA 20, Bollinger Bands, RSI 14)",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "get_top_movers",
+        "description": "Get top daily market gainers, losers, or most active equities via Yahoo Finance screener.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "screener_type": {
+                    "type": "string",
+                    "enum": ["gainers", "losers", "most_actives"],
+                    "default": "gainers",
+                },
+                "limit": {"type": "integer", "default": 10},
+            },
+        },
+    },
+    {
+        "name": "get_ai_provider_status",
+        "description": "Inspect the active AI provider (ollama or gemini), active text/vision models, and configuration status.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+]
+
+
+def _json_result(payload: Any) -> List[Dict[str, Any]]:
+    return [{"type": "text", "text": json.dumps(payload, default=str, indent=2)}]
+
+
+async def _resolve_or_raise(query: str) -> Dict[str, Any]:
+    if not query or not query.strip():
+        raise ValueError("Missing required 'query' parameter.")
+    resolver = get_ticker_resolver()
+    res = await resolver.resolve(query.strip())
+    if not res.get("key"):
+        raise ValueError(f"Could not resolve asset '{query}'.")
+    return res
+
+
+def _resolve_category(display_symbol: str) -> str:
+    upper = display_symbol.upper()
+    return next(
+        (cat for cat, syms in CATEGORIES.items() if upper in [s.upper() for s in syms]),
+        "General",
+    )
+
+
+async def call_mcp_tool(
+    name: str,
+    arguments: Optional[Dict[str, Any]] = None,
+    news_store: Any = None,
+    price_store: Any = None,
+) -> Tuple[List[Dict[str, Any]], bool]:
+    """Execute a Market Tracker MCP tool and return (content_blocks, is_error)."""
+    args = arguments or {}
+
+    try:
+        if name == "resolve_ticker":
+            res = await _resolve_or_raise(args.get("query", ""))
+            return _json_result(res), False
+
+        if name == "get_market_price":
+            res = await _resolve_or_raise(args.get("query", ""))
+            yf_sym = res["yf"]
+            display = res["display"]
+
+            loop = asyncio.get_running_loop()
+            info = await loop.run_in_executor(None, yf_core.get_ticker_info, yf_sym)
+            stored = price_store.get_symbol(display) if price_store else None
+
+            if (not info or info.get("last_price") is None) and stored:
+                info = {"last_price": stored.get("price"), "source": "price_store"}
+            elif info:
+                info["source"] = "yfinance"
+
+            return _json_result({
+                "query": args.get("query"),
+                "resolution": res,
+                "quote": info or {},
+            }), False
+
+        if name == "get_market_news":
+            query = args.get("query")
+            limit = int(args.get("limit", 10))
+            yf_sym = None
+            res = None
+            if query and str(query).strip():
+                res = await _resolve_or_raise(str(query))
+                yf_sym = res["yf"]
+
+            try:
+                from app.core.synergy_provider import get_synergy_provider
+                provider = get_synergy_provider()
+                data = await provider.get_synergy_data(symbol=yf_sym, news_store=news_store)
+                articles = (data.get("articles") or [])[:limit]
+                return _json_result({
+                    "symbol": res["display"] if res else "GENERAL_MARKET",
+                    "consensus_score": data.get("consensus_score", 0.0),
+                    "article_count": len(articles),
+                    "articles": articles,
+                }), False
+            except ValueError as nlp_err:
+                # Graceful fallback when HUGGINGFACE_TOKEN is not configured
+                loop = asyncio.get_running_loop()
+                target = yf_sym or "SPY"
+                raw = await loop.run_in_executor(None, yf_core.get_ticker_news, target, limit)
+                return _json_result({
+                    "symbol": res["display"] if res else "GENERAL_MARKET",
+                    "warning": str(nlp_err),
+                    "article_count": len(raw),
+                    "articles": raw,
+                }), False
+
+        if name == "get_market_mood":
+            res = await _resolve_or_raise(args.get("query", ""))
+            from app.core.synergy_provider import get_synergy_provider
+            provider = get_synergy_provider()
+            data = await provider.get_synergy_data(symbol=res["yf"], news_store=news_store)
+            return _json_result({
+                "symbol": res["display"],
+                "yf": res["yf"],
+                "consensus_score": data.get("consensus_score", 0.0),
+                "technical": data.get("technical", {}),
+                "top_articles": (data.get("articles") or [])[:5],
+            }), False
+
+        if name == "get_technical_analysis":
+            res = await _resolve_or_raise(args.get("query", ""))
+            range_key = str(args.get("range", "3M")).upper()
+            delta = RANGE_DELTAS.get(range_key, RANGE_DELTAS["3M"])
+            now = datetime.now()
+
+            loop = asyncio.get_running_loop()
+            hist = await loop.run_in_executor(None, get_historical_prices, res["yf"], now - delta, now)
+            if not hist:
+                raise RuntimeError(f"No historical price data found for {res['yf']}.")
+
+            df = pd.DataFrame(hist)
+            df["date"] = pd.to_datetime(df["date"])
+            df = technical.calculate_indicators(df)
+            indicators = technical.get_latest_indicators(df)
+
+            latest_price = float(df["price"].iloc[-1])
+            first_price = float(df["price"].iloc[0])
+            period_change_pct = ((latest_price - first_price) / first_price) * 100 if first_price else 0.0
+
+            return _json_result({
+                "symbol": res["display"],
+                "yf": res["yf"],
+                "range": range_key,
+                "latest_price": latest_price,
+                "period_change_pct": round(period_change_pct, 2),
+                "indicators": indicators,
+            }), False
+
+        if name == "get_market_intelligence":
+            res = await _resolve_or_raise(args.get("query", ""))
+            display = res["display"]
+            category = _resolve_category(display)
+            current_metrics = (price_store.get_symbol(display) if price_store else None) or {}
+
+            now = datetime.now()
+            loop = asyncio.get_running_loop()
+            hist = await loop.run_in_executor(
+                None, get_historical_prices, res["yf"], now - timedelta(days=7), now
+            )
+
+            engine = get_intelligence_engine()
+            report = await engine.synthesize_market_view(display, category, current_metrics, hist)
+            return _json_result({
+                "symbol": display,
+                "category": category,
+                "ai_provider": engine.ai_client.provider,
+                "ai_model": engine.ai_client.active_model,
+                "report": report,
+            }), False
+
+        if name == "get_osint_threat_assessment":
+            from app.core.osint.monitor_manager import MonitorManager
+            from app.internal.NewsStore import NewsStore
+
+            store = news_store or NewsStore(api_token=os.getenv("FinHubAPI") or "")
+            manager = MonitorManager(store)
+            osint_data = await manager.get_latest_monitor_data(
+                force_refresh=bool(args.get("refresh", False))
+            )
+
+            ai_brief = None
+            if args.get("include_ai_brief", True):
+                engine = get_intelligence_engine()
+                if engine.is_configured():
+                    ai_brief = await engine.synthesize_geopolitical_threat(osint_data)
+
+            return _json_result({
+                "threat_level": osint_data.get("threat_level"),
+                "threat_score": osint_data.get("threat_score"),
+                "signal_count": len(osint_data.get("signals", [])),
+                "top_signals": sorted(
+                    osint_data.get("signals", []),
+                    key=lambda x: x.get("threat_points", 0),
+                    reverse=True,
+                )[:10],
+                "ai_brief": ai_brief,
+                "last_updated": osint_data.get("last_updated"),
+            }), False
+
+        if name == "generate_chart_and_vision":
+            res = await _resolve_or_raise(args.get("query", ""))
+            range_key = str(args.get("range", "3M")).upper()
+            indicators = args.get("indicators") or ["SMA 20", "Bollinger Bands", "RSI 14"]
+            analyze = bool(args.get("analyze", True))
+
+            agent = get_vision_agent()
+            delta = RANGE_DELTAS.get(range_key, RANGE_DELTAS["3M"])
+            now = datetime.now()
+            loop = asyncio.get_running_loop()
+            hist = await loop.run_in_executor(None, get_historical_prices, res["yf"], now - delta, now)
+            if not hist:
+                raise RuntimeError(f"No historical price data found for {res['yf']}.")
+
+            df = pd.DataFrame(hist)
+            df["date"] = pd.to_datetime(df["date"])
+            df = technical.calculate_indicators(df)
+
+            image_path = await agent.generate_chart_image(res["display"], df, indicators)
+            analysis = None
+            image_b64 = None
+            try:
+                if analyze:
+                    intel = get_intelligence_engine()
+                    signals = await intel.get_search_signals(
+                        f"{res['display']} market news technical analysis {now.strftime('%Y-%m-%d')}",
+                        max_results=3,
+                    )
+                    signal_text = (
+                        "\n".join(f"- {s.get('title', '')}: {s.get('body', '')}" for s in signals)
+                        if signals
+                        else "No relevant recent signals found."
+                    )
+                    analysis = await agent.analyze_chart(res["display"], image_path, signal_text)
+
+                if image_path and os.path.exists(image_path):
+                    with open(image_path, "rb") as img_f:
+                        image_b64 = base64.b64encode(img_f.read()).decode("utf-8")
+            finally:
+                if image_path and os.path.exists(image_path):
+                    os.remove(image_path)
+
+            content: List[Dict[str, Any]] = [
+                {
+                    "type": "text",
+                    "text": json.dumps(
+                        {
+                            "symbol": res["display"],
+                            "range": range_key,
+                            "indicators": indicators,
+                            "vision_analysis": analysis,
+                        },
+                        default=str,
+                        indent=2,
+                    ),
+                }
+            ]
+            if image_b64:
+                content.append({"type": "image", "data": image_b64, "mimeType": "image/png"})
+            return content, False
+
+        if name == "get_top_movers":
+            screener_type = str(args.get("screener_type", "gainers"))
+            limit = int(args.get("limit", 10))
+            loop = asyncio.get_running_loop()
+            quotes = await loop.run_in_executor(None, yf_core.get_top_movers, screener_type, limit)
+            return _json_result({"screener_type": screener_type, "quotes": quotes}), False
+
+        if name == "get_ai_provider_status":
+            return _json_result(get_ai_client().get_status()), False
+
+        return [{"type": "text", "text": f"Unknown MCP tool: {name}"}], True
+
+    except Exception as e:
+        logger.error(f"MCP tool '{name}' failed: {e}")
+        return [{"type": "text", "text": f"Tool '{name}' error: {str(e)}"}], True

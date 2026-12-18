@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -7,7 +8,7 @@ from typing import Dict, Optional
 import pandas as pd
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -20,6 +21,7 @@ from app.core.intelligence import get_intelligence_engine
 from app.core.vision_agent import get_vision_agent
 from app.core.WebSocket import WebSocketManager
 from app.core import technical
+from app.mcp import MCP_TOOLS, handle_mcp_message
 from fastapi.staticfiles import StaticFiles
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
@@ -535,6 +537,65 @@ async def list_ai_models():
         raise HTTPException(status_code=502, detail=f"Failed to fetch Ollama Cloud models: {str(e)}")
 
 
+def _verify_mcp_auth(request: Request) -> None:
+    expected_token = os.getenv("HERMES_MCP_TOKEN", "").strip()
+    if not expected_token:
+        return
+    auth_header = request.headers.get("Authorization", "")
+    prefix = "Bearer "
+    provided = auth_header[len(prefix):].strip() if auth_header.startswith(prefix) else ""
+    if not provided or not hmac.compare_digest(provided, expected_token):
+        raise HTTPException(status_code=401, detail="Invalid or missing MCP bearer token")
+
+
+@app.get("/mcp")
+async def mcp_info(request: Request):
+    """MCP discovery endpoint for Hermes Agent."""
+    _verify_mcp_auth(request)
+    return {
+        "name": "market-tracker-mcp",
+        "version": "1.0.0",
+        "transport": "streamable-http",
+        "endpoint": "/mcp",
+        "tools_count": len(MCP_TOOLS),
+    }
+
+
+@app.get("/mcp/tools")
+async def mcp_list_tools(request: Request):
+    """List MCP tool definitions."""
+    _verify_mcp_auth(request)
+    return {"tools": MCP_TOOLS}
+
+
+@app.post("/mcp")
+async def mcp_endpoint(request: Request):
+    """Streamable HTTP JSON-RPC 2.0 MCP endpoint for Hermes Agent."""
+    _verify_mcp_auth(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+        )
+
+    if isinstance(payload, list):
+        responses = []
+        for item in payload:
+            res = await handle_mcp_message(item, news_store=news_store, price_store=price_store)
+            if res is not None:
+                responses.append(res)
+        if not responses:
+            return Response(status_code=202)
+        return JSONResponse(content=responses)
+
+    res = await handle_mcp_message(payload, news_store=news_store, price_store=price_store)
+    if res is None:
+        return Response(status_code=202)
+    return JSONResponse(content=res)
+
+
 @app.get("/health")
 async def health():
     ai_client = get_ai_client()
@@ -544,4 +605,5 @@ async def health():
         "ws_enabled": True,
         "ai_provider": ai_client.provider,
         "ai_model": ai_client.active_model,
+        "mcp_enabled": True,
     }

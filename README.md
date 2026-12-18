@@ -12,6 +12,7 @@ Live global market tracking via Telegram with multimodal insight synthesis.
 - **Dynamic Learning**: The bot automatically "discovers" tickers for brands (e.g., "Sony", "Starbucks") using market search and caches them for future O(1) retrieval.
 - **Telegram Interface**: Comprehensive suite of commands for market data and analysis.
 - **Selectable AI Provider**: Switch between **Ollama Cloud** (`https://ollama.com/api`, default) and **Google Gemini** via `.env` (`AI_PROVIDER`) or `/provider` at runtime.
+- **Hermes Agent MCP Supporter**: Exposes market data, technicals, chart vision, and OSINT tools via MCP (`POST /mcp` HTTP and `python -m app.mcp.server` stdio) with a ready-to-install skill in [hermes/SKILL.md](hermes/SKILL.md).
 - **Multimodal AI**: Technical chart analysis via Ollama Cloud Vision (`qwen3-vl:235b-cloud`) or Gemini.
 - **Market Intelligence**: Automated news synthesis and interactive analyst chat.
 
