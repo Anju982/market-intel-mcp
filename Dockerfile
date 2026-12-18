@@ -35,6 +35,12 @@ RUN yes | plotly_get_chrome
 
 COPY --chown=appuser:appuser . .
 
+# Prove chart rendering actually works *as the runtime user* before shipping
+# the image. Kaleido resolves Chrome through $HOME, so a mismatch between the
+# user that fetched it and the user that runs would otherwise only surface as
+# a failed /chart at runtime. Fail the build here instead.
+RUN python scripts/verify_kaleido.py
+
 EXPOSE 8000
 
 # start.sh warns about missing credentials, then execs uvicorn.
