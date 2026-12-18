@@ -1,0 +1,10 @@
+# Revisions to skip when running git blame: bulk mechanical reformats that
+# would otherwise attribute every line to them.
+#
+# Enable locally with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# GitHub honours this file automatically.
+
+# style: format the codebase with ruff format
+bb69e80a9eb1d679bab037c4a5cb09d9f6f50919
