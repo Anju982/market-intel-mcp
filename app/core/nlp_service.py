@@ -31,7 +31,10 @@ class NLPService:
             return {"label": "neutral", "score": 0.0}
         except Exception as e:
             logger.error(f"HF Sentiment Error: {e}")
-            return {"label": "error", "score": 0.0}
+            # Surface the real cause (e.g. 401 Unauthorized — check
+            # HUGGINGFACE_TOKEN) instead of a bare "error" label that forces
+            # a dig through container logs to find out why.
+            return {"label": "error", "score": 0.0, "error": str(e)}
 
     async def get_sinhala_sentiment(self, text: str) -> dict:
         """Get sentiment for Sinhala text."""

@@ -8,6 +8,15 @@ import aiohttp
 logger = logging.getLogger(__name__)
 
 
+def _ensure_parenthesized_or_query(query: str) -> str:
+    """GDELT rejects OR'd terms that aren't parenthesized, with a plain-text
+    (non-JSON) 200 response: "Queries containing OR'd terms must be
+    surrounded by ()." Wrap bare OR queries so that error can't happen."""
+    if " OR " in query and not (query.startswith("(") and query.endswith(")")):
+        return f"({query})"
+    return query
+
+
 class GlobalMonitor:
     """
     Connectors for GDELT and ACLED to track global conflict and instability.
@@ -32,6 +41,8 @@ class GlobalMonitor:
         """
         GDELT Doc API — fetches recent high-impact events.
         """
+        query = _ensure_parenthesized_or_query(query)
+
         url = "https://api.gdeltproject.org/api/v2/doc/doc"
         params = {"query": query, "mode": "artlist", "maxrecords": top_n, "format": "json", "timespan": "4h"}
 

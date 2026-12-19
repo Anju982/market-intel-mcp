@@ -94,18 +94,26 @@ def get_ticker_sentiment(symbol: str) -> pd.Series | None:
         return None
 
 
+# yfinance>=1.x removed the Screener class in favor of a top-level yf.screen()
+# function, and renamed the predefined query names (see yf.PREDEFINED_SCREENER_QUERIES).
+# Map the names this API has always accepted to the new ones so callers don't break.
+_SCREENER_QUERY_ALIASES = {
+    "gainers": "day_gainers",
+    "losers": "day_losers",
+    "most_actives": "most_actives",
+}
+
+
 def get_top_movers(screener_type: str = "gainers", limit: int = 10) -> list[dict[str, Any]]:
     """
-    Fetches top movers using yfinance Screener.
-    Supported types: 'most_actives', 'gainers', 'losers', 'undervalued_growth_stocks', etc.
+    Fetches top movers using yfinance's predefined screener queries.
+    Supported types: 'gainers', 'losers', 'most_actives', or any name in
+    yf.PREDEFINED_SCREENER_QUERIES (e.g. 'day_gainers', 'undervalued_growth_stocks').
     """
+    query_name = _SCREENER_QUERY_ALIASES.get(screener_type, screener_type)
     try:
-        from yfinance import Screener
-
-        s = Screener()
-        s.set_predefined_body(screener_type)
-        quotes = s.response.get("quotes", [])
-        return quotes[:limit]
+        response = yf.screen(query_name, count=limit)
+        return (response.get("quotes", []) if isinstance(response, dict) else [])[:limit]
     except Exception as e:
-        logger.error(f"Error fetching top movers ({screener_type}): {e}")
+        logger.error(f"Error fetching top movers ({screener_type} -> {query_name}): {e}")
         return []

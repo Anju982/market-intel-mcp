@@ -1,4 +1,5 @@
 import os
+from unittest.mock import patch
 
 import pytest
 
@@ -67,6 +68,42 @@ async def test_vector_cache_round_trip():
     assert r2["matched_via"] == "vector_cache"
     assert r2["key"] == r1["key"]
     assert r2["yf"] == r1["yf"]
+
+
+@pytest.mark.asyncio
+async def test_explicit_ticker_bypasses_fuzzy_vector_cache():
+    """An exchange-qualified literal ticker (e.g. a CSE symbol) must resolve
+    to itself, never to an unrelated cached ticker the vector search thinks
+    is semantically similar. Regression for: resolving "COMB.N0000" (Commercial
+    Bank of Ceylon) matched a cached "US COMB" entry via fuzzy search instead
+    of being treated as the literal symbol it clearly is."""
+    resolver = TickerResolver()
+
+    with patch.object(
+        resolver.cache,
+        "search",
+        return_value={
+            "key": "COMB",
+            "display": "COMB",
+            "yf": "COMB",
+            "fh": "COMB",
+            "confidence": "high",
+            "matched_via": "vector_cache",
+        },
+    ) as mock_search:
+        result = await resolver.resolve("COMB.N0000")
+
+    assert result["key"] == "COMB.N0000"
+    assert result["matched_via"] == "dynamic_symbol"
+    mock_search.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_cse_alias_takes_precedence_over_bare_us_ticker():
+    resolver = TickerResolver()
+    result = await resolver.resolve("commercial bank of ceylon")
+    assert result["key"] == "COMB.N0000"
+    assert result["matched_via"] == "alias"
 
 
 @pytest.mark.asyncio

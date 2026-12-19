@@ -218,13 +218,18 @@ async def call_mcp_tool(
             elif info:
                 info["source"] = "yfinance"
 
-            return _json_result(
-                {
-                    "query": args.get("query"),
-                    "resolution": res,
-                    "quote": info or {},
-                }
-            ), False
+            payload: dict[str, Any] = {
+                "query": args.get("query"),
+                "resolution": res,
+                "quote": info or {},
+            }
+            if not info or info.get("last_price") is None:
+                # The symbol resolved, but neither yfinance nor the price
+                # store has a quote for it — don't return an empty object
+                # with no explanation (e.g. yfinance has no reliable data
+                # for some exchange-qualified symbols like CSE listings).
+                payload["warning"] = f"No quote data available for '{yf_sym}'."
+            return _json_result(payload), False
 
         if name == "get_market_news":
             query = args.get("query")
@@ -267,17 +272,39 @@ async def call_mcp_tool(
             res = await _resolve_or_raise(args.get("query", ""))
             from app.core.synergy_provider import get_synergy_provider
 
-            provider = get_synergy_provider()
-            data = await provider.get_synergy_data(symbol=res["yf"], news_store=news_store)
-            return _json_result(
-                {
-                    "symbol": res["display"],
-                    "yf": res["yf"],
-                    "consensus_score": data.get("consensus_score", 0.0),
-                    "technical": data.get("technical", {}),
-                    "top_articles": (data.get("articles") or [])[:5],
-                }
-            ), False
+            try:
+                provider = get_synergy_provider()
+                data = await provider.get_synergy_data(symbol=res["yf"], news_store=news_store)
+            except ValueError as nlp_err:
+                # Graceful fallback when HUGGINGFACE_TOKEN is not configured,
+                # matching get_market_news above — sentiment/news enrichment
+                # is unavailable, but technicals can still be reported.
+                now = datetime.now()
+                loop = asyncio.get_running_loop()
+                hist = await loop.run_in_executor(None, get_historical_prices, res["yf"], now - timedelta(days=30), now)
+                tech_data: dict[str, Any] = {}
+                if hist:
+                    df = pd.DataFrame(hist)
+                    df = technical.calculate_indicators(df)
+                    latest = technical.get_latest_indicators(df)
+                    price = float(df["price"].iloc[-1]) if "price" in df.columns and not df.empty else None
+                    sma20 = latest.get("sma_20")
+                    tech_data = {
+                        "price": price,
+                        "sma20": sma20,
+                        "bullish": price is not None and sma20 is not None and price > sma20,
+                    }
+                data = {"articles": [], "consensus_score": None, "technical": tech_data, "warning": str(nlp_err)}
+            mood_payload: dict[str, Any] = {
+                "symbol": res["display"],
+                "yf": res["yf"],
+                "consensus_score": data.get("consensus_score"),
+                "technical": data.get("technical", {}),
+                "top_articles": (data.get("articles") or [])[:5],
+            }
+            if data.get("warning"):
+                mood_payload["warning"] = data["warning"]
+            return _json_result(mood_payload), False
 
         if name == "get_technical_analysis":
             res = await _resolve_or_raise(args.get("query", ""))

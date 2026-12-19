@@ -143,6 +143,22 @@ ALIAS_RULES = {
     "aramco": "2222.SR",
     "berkshire": "BRK-B",
     "warren buffett": "BRK-B",
+    # Colombo Stock Exchange (CSE) — full names don't resolve via yfinance's
+    # search or general-purpose LLM fallback, so they need an explicit alias.
+    "john keells holdings": "JKH.N0000",
+    "john keells": "JKH.N0000",
+    "jkh": "JKH.N0000",
+    "commercial bank of ceylon": "COMB.N0000",
+    "commercial bank": "COMB.N0000",
+    "comb": "COMB.N0000",
+    "dialog axiata": "DIAL.N0000",
+    "dialog": "DIAL.N0000",
+    "hatton national bank": "HNB.N0000",
+    "hnb": "HNB.N0000",
+    "sampath bank": "SAMP.N0000",
+    "lolc holdings": "LOLC.N0000",
+    "ceylon tobacco": "CTC.N0000",
+    "ceylon tobacco company": "CTC.N0000",
     # Forex
     "euro": "EURUSD",
     "eur": "EURUSD",
@@ -458,7 +474,19 @@ class TickerResolver:
             self._store_result(normalized, l1_cached)
             return l1_cached
 
-        # 4. Vector cache search
+        # 4. Dynamic symbol shortcut — must run before the fuzzy vector search.
+        # Explicit, exchange-qualified tickers (e.g. "COMB.N0000", "JKH.N0000")
+        # are unambiguous literal symbols; running the fuzzy semantic search
+        # first lets it mismatch them against an unrelated cached ticker whose
+        # embedding happens to be close (e.g. matching US "COMB" instead of
+        # Colombo Stock Exchange "COMB.N0000").
+        if re.match(r"^[A-Z0-9.\-]{1,10}$", upper_norm):
+            result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
+            self._store_result(normalized, result)
+            loop.run_in_executor(None, self.cache.store, user_input, result)
+            return result
+
+        # 5. Vector cache search
         try:
             cached = await loop.run_in_executor(None, self.cache.search, normalized)
             if cached:
@@ -467,13 +495,6 @@ class TickerResolver:
                 return cached
         except Exception as e:
             logger.warning(f"Cache search failed: {e}")
-
-        # 5. Dynamic symbol shortcut
-        if re.match(r"^[A-Z0-9.\-]{1,10}$", upper_norm):
-            result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
-            self._store_result(normalized, result)
-            loop.run_in_executor(None, self.cache.store, user_input, result)
-            return result
 
         # 6. Dynamic Search Discovery (New: Resolves brands/names without hardcoding)
         search_result = await self._resolve_via_search(normalized)

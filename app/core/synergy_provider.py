@@ -24,6 +24,27 @@ class SynergyDataProvider:
         self.max_cache_size = 20
         self.api_key = os.getenv("FinHubAPI")
 
+    async def _fetch_technical(self, symbol: str | None, now: datetime, loop: asyncio.AbstractEventLoop) -> dict:
+        if not symbol:
+            return {}
+        hist_data = await loop.run_in_executor(None, get_historical_prices, symbol, now - timedelta(days=30), now)
+        if not hist_data:
+            return {}
+        df = pd.DataFrame(hist_data)
+        df = technical.calculate_indicators(df)
+        # get_latest_indicators() returns lowercase keys (e.g. "sma_20") and
+        # never includes "price" at all — latest.get("SMA_20")/.get("price")
+        # were always None regardless of data availability. The raw price
+        # comes straight from the dataframe, same as get_technical_analysis.
+        latest = technical.get_latest_indicators(df)
+        price = float(df["price"].iloc[-1]) if "price" in df.columns and not df.empty else None
+        sma20 = latest.get("sma_20")
+        return {
+            "price": price,
+            "sma20": sma20,
+            "bullish": price is not None and sma20 is not None and price > sma20,
+        }
+
     async def get_synergy_data(self, symbol: str | None = None, news_store=None) -> dict:
         """
         Fetches enriched news and technical indicators for a symbol.
@@ -77,8 +98,13 @@ class SynergyDataProvider:
             logger.error(f"Error fetching news in SynergyProvider: {e}")
             articles = []
 
+        # Technical data is independent of whether any news was found, so it
+        # must not be skipped just because the news fetch came up empty —
+        # that previously made get_market_mood's technical block go null for
+        # any symbol with no recent news, even when prices were available.
         if not articles:
-            return {"articles": [], "consensus_score": 0.0, "technical": {}}
+            tech_data = await self._fetch_technical(symbol, now, loop)
+            return {"articles": [], "consensus_score": None, "technical": tech_data}
 
         # Filter articles that actually have titles to avoid NLP errors
         def get_article_title(a):
@@ -86,7 +112,8 @@ class SynergyDataProvider:
 
         valid_articles = [a for a in articles if get_article_title(a)]
         if not valid_articles:
-            return {"articles": [], "consensus_score": 0.0, "technical": {}}
+            tech_data = await self._fetch_technical(symbol, now, loop)
+            return {"articles": [], "consensus_score": None, "technical": tech_data}
 
         # 3. Enrich Top 3 News
         tasks = []
@@ -133,21 +160,10 @@ class SynergyDataProvider:
 
             enriched_articles.append(item)
 
-        consensus_score = sum(scalars) / len(scalars) if scalars else 0.0
+        consensus_score = sum(scalars) / len(scalars) if scalars else None
 
         # 4. Fetch Technicals (only if symbol provided)
-        tech_data = {}
-        if symbol:
-            hist_data = await loop.run_in_executor(None, get_historical_prices, symbol, now - timedelta(days=30), now)
-            if hist_data:
-                df = pd.DataFrame(hist_data)
-                df = technical.calculate_indicators(df)
-                latest = technical.get_latest_indicators(df)
-                tech_data = {
-                    "price": latest.get("price"),
-                    "sma20": latest.get("SMA_20"),
-                    "bullish": latest.get("price", 0) > latest.get("SMA_20", 0) if latest.get("SMA_20") else False,
-                }
+        tech_data = await self._fetch_technical(symbol, now, loop)
 
         # 5. Final Package
         result = {
