@@ -46,18 +46,19 @@ is why NLP is serverless, data is fetched on demand, and caches are small.
 git clone https://github.com/Anju982/market-tracker-telegrambot.git
 cd market-tracker-telegrambot
 make install
-cp .env.example .env     # then fill it in
+make configure            # interactive wizard — hidden input, no plaintext typing in a template
 ./start.sh
 ```
 
 You need `TELEGRAM_BOT_TOKEN` and `FinHubAPI` at minimum, plus one AI
 provider key. [`docs/configuration.md`](docs/configuration.md) lists every
-variable and what degrades without it.
+variable, what degrades without it, and how `make configure`/`make configure-check`
+work. Prefer editing the file by hand? `cp .env.example .env` still works.
 
 ### Docker
 
 ```bash
-cp .env.example .env     # then fill it in
+make configure             # or: cp .env.example .env
 docker compose up --build -d
 ```
 
