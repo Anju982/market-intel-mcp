@@ -26,6 +26,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   work as the runtime user, instead of only failing at the first `/chart`
   request after deploy. It caught the kaleido/choreographer break below on
   its first run.
+- `make configure` / `make configure-check` (`app/cli/configure.py`): an
+  interactive wizard that writes `.env` with hidden-input prompts (never
+  echoed, never shell history), atomic writes, `chmod 600`, automatic
+  backups of any existing file, and live credential validation against
+  each provider's real API without ever printing a secret value.
 
 ### Changed
 

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install dev lint format test test-all run docker-build docker-up clean
+.PHONY: help install dev lint format test test-all run docker-build docker-up configure configure-check clean
 
 PYTHON ?= python3
 VENV   ?= .venv
@@ -35,6 +35,12 @@ test-all: ## Run every test, including those needing live credentials
 
 run: ## Start the API and Telegram bot locally
 	./start.sh
+
+configure: ## Interactively create or update .env with hidden-input prompts
+	$(BIN)/python -m app.cli.configure
+
+configure-check: ## Validate .env credentials against each provider's API
+	$(BIN)/python -m app.cli.configure --check
 
 docker-build: ## Build the container image
 	docker compose build

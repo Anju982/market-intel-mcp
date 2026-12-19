@@ -1,7 +1,38 @@
 # Configuration
 
 Every setting is read from the environment, loaded from `.env` at startup.
-Copy the template and fill it in:
+
+## Quick setup (recommended)
+
+```bash
+make configure
+```
+
+This runs `app/cli/configure.py`, an interactive wizard that:
+
+- Prompts for each credential with **hidden input** — nothing you type is
+  echoed to the terminal or saved to shell history, unlike pasting values
+  into a template by hand.
+- Writes `.env` atomically with `chmod 600`, and backs up any existing file
+  first (as `.env.bak.<timestamp>`, itself `chmod 600` and gitignored).
+- Can auto-generate a strong random `HERMES_MCP_TOKEN` instead of you having
+  to invent one.
+- Skips whichever AI-provider block (Ollama vs. Gemini) you don't need, and
+  gates the OSINT section behind a yes/no so a minimal setup stays short.
+
+Validate an existing `.env` against each provider's real API — without ever
+printing a secret value — with:
+
+```bash
+make configure-check
+```
+
+Re-run `make configure` any time to update specific values; everything you
+leave blank keeps its current value (or the template default).
+
+## Manual setup
+
+If you'd rather edit the file by hand, copy the template and fill it in:
 
 ```bash
 cp .env.example .env
@@ -67,6 +98,7 @@ breaking them.
 
 - `.env` is gitignored and excluded from the Docker build context. Keys never
   belong in the image.
+- `.env.bak.*` backups created by `make configure` are also gitignored.
 - Docker Compose reads `.env` via `env_file`, so the same file drives both
   local and container runs.
 - Nothing in the resolver, the bot, or the API validates keys at startup.
