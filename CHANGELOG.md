@@ -21,6 +21,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a PR template and Dependabot.
 - `docs/configuration.md` and `docs/architecture.md`.
 - `TICKER_CACHE_DIR` to relocate the ChromaDB ticker cache.
+- A build-time gate (`RUN python scripts/verify_kaleido.py` in the
+  Dockerfile): fails the image build if chart rendering doesn't actually
+  work as the runtime user, instead of only failing at the first `/chart`
+  request after deploy. It caught the kaleido/choreographer break below on
+  its first run.
 
 ### Changed
 
@@ -52,6 +57,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ALIAS_RULES` declared 13 keys twice. Every pair mapped to the same value,
   so behaviour is unchanged.
 - `zip` in `get_historical_prices` now passes `strict=True`.
+- `kaleido==1.2.0` declares `choreographer>=1.1.1` with no upper bound, so a
+  clean install today pulls `choreographer==1.4.0`, whose Chromium launch
+  API `1.2.0` can't speak — breaking every chart-producing path (`/chart`,
+  `/vision`, `/api/vision_analysis`, `/api/hydrate`) on `main` as well as
+  this branch. Bumped to `kaleido>=1.5.2`, the first release that correctly
+  requires `choreographer>=1.4.0`. Caught by the build-time gate below.
 
 ### Removed
 
