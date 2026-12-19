@@ -63,6 +63,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `/vision`, `/api/vision_analysis`, `/api/hydrate`) on `main` as well as
   this branch. Bumped to `kaleido>=1.5.2`, the first release that correctly
   requires `choreographer>=1.4.0`. Caught by the build-time gate below.
+- Hermes Agent UAT pass 1 found five defects, fixed here:
+  - `resolve_ticker` ran the fuzzy vector-cache search before the
+    literal-ticker shortcut, so an explicit exchange-qualified symbol (e.g.
+    `COMB.N0000`, Commercial Bank of Ceylon on the CSE) could be matched
+    against an unrelated cached ticker (US `COMB`) whose embedding was
+    merely similar. The shortcut now runs first; added CSE aliases for
+    `John Keells Holdings`, `Commercial Bank of Ceylon` and other blue
+    chips that neither yfinance search nor the LLM fallback resolve well.
+  - `get_market_mood`'s technical block (price/SMA20/bullish) was always
+    null: `get_synergy_data()` returned early with `"technical": {}`
+    whenever no news articles were found — unrelated to whether price data
+    existed — and even on the normal path it read `latest.get("SMA_20")`
+    and `latest.get("price")`, keys `get_latest_indicators()` never
+    returns (it returns lowercase `sma_20` and no raw price at all). Both
+    always evaluated to `None`, independent of data availability.
+    `consensus_score` is now `None` rather than `0.0` when there's no
+    sentiment data to distinguish "no data" from "neutral".
+  - `get_top_movers` always returned `quotes: []`: `yfinance>=1.x` removed
+    the `Screener` class in favor of a top-level `yf.screen()` function and
+    renamed the predefined queries (`gainers` → `day_gainers`, `losers` →
+    `day_losers`); the resulting `ImportError` was swallowed to `[]` with a
+    success status. Migrated to `yf.screen()` with a legacy-name alias map.
+  - `get_osint_threat_assessment` always reported `signal_count: 0`: GDELT's
+    Doc API now rejects OR'd query terms that aren't parenthesized, with a
+    plain-text (non-JSON) 200 response — the resulting JSON-decode error
+    was swallowed to `[]`. Queries are now auto-wrapped in parentheses.
+  - `get_market_price` silently returned `quote: {}` with no indication why
+    when a resolved symbol had no quote data (e.g. CSE listings yfinance
+    doesn't cover); it now adds a `warning` field. FinBERT sentiment errors
+    (401s, etc.) now include the real exception message instead of a bare
+    `"error"` label.
 
 ### Removed
 
