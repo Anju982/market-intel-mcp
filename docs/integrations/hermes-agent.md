@@ -42,6 +42,73 @@ hermes mcp add market_tracker_stdio \
 ```
 In that case `PYTHONPATH` must point at the repo root, as shown in `hermes/config.example.yaml`.
 
+## Running both as separate Docker Compose projects on the same server
+
+Market Tracker's `docker-compose.yml` and Hermes Agent's are almost
+certainly separate compose projects, each with their own default network.
+From inside the Hermes container, `localhost` means *that* container, and
+Docker's service-name DNS (`market-tracker`) only resolves within the same
+project — so neither Option A's URL nor Option B's `--command` work as
+written across two Compose stacks without one more step.
+
+**Fix: put both containers on one shared external network.**
+
+```bash
+docker network create agent-net
+```
+
+This repo's `docker-compose.yml` already joins it:
+
+```yaml
+services:
+  market-tracker:
+    networks:
+      - default
+      - agent-net
+networks:
+  agent-net:
+    external: true
+```
+
+Add the matching block to whatever compose file runs Hermes:
+
+```yaml
+services:
+  hermes:
+    networks:
+      - default
+      - agent-net
+networks:
+  agent-net:
+    external: true
+```
+
+Then register the MCP server using the **Compose service name**, not
+`localhost`:
+
+```bash
+hermes mcp add market_tracker --url "http://market-tracker:8000/mcp"
+```
+
+Traffic now stays entirely on the Docker bridge — it never touches the host
+network stack or the public internet. Because of that, `docker-compose.yml`
+also binds the published port to `127.0.0.1` only
+(`127.0.0.1:8000:8000`), so the API is still reachable from the host itself
+(`curl localhost:8000/health`, an SSH tunnel) but not from the public
+internet. If you need the port open more broadly for another reason, that's
+a separate decision — but it is no longer *required* for Hermes to reach it.
+
+Still set `HERMES_MCP_TOKEN`. Being on a private Docker network narrows who
+can reach the endpoint, but any other container you (or something else)
+later add to `agent-net` can call it too — the bearer check is the actual
+access control, the network is just reducing exposure.
+
+If you'd rather not edit Hermes's compose file, the fallback is
+`extra_hosts: ["host.docker.internal:host-gateway"]` on the Hermes service,
+then `--url "http://host.docker.internal:8000/mcp"` — but that round-trips
+through the host network stack and needs the port actually published there,
+which the shared-network approach avoids.
+
 ## 3. Verify Connection
 ```bash
 hermes mcp list
