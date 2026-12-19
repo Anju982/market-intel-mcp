@@ -4,7 +4,12 @@ services:
     image: market-tracker:latest
     env_file: .env
     ports:
-      - "8000:8000"
+      # Bind to loopback only: the API/docs stay reachable for you via SSH
+      # tunnel or `curl localhost:8000` on the server, but not from the
+      # public internet. Hermes reaches this container over `agent-net`
+      # below instead, bypassing the host network stack entirely — see
+      # docs/integrations/hermes-agent.md.
+      - "127.0.0.1:8000:8000"
     volumes:
       # ChromaDB ticker cache and subscriber list persist here. The container
       # runs as uid 1000, so this stays writable for the usual host user.
@@ -21,3 +26,16 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    networks:
+      - default
+      - agent-net
+
+networks:
+  # Shared with whatever compose project runs Hermes Agent, so it can reach
+  # this container by service name (http://market-tracker:8000/mcp) without
+  # the MCP endpoint ever touching the host network or the public internet.
+  # Create once on the server: `docker network create agent-net`
+  # Hermes's own compose file needs the matching block — see
+  # docs/integrations/hermes-agent.md.
+  agent-net:
+    external: true
