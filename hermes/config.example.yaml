@@ -1,0 +1,21 @@
+# Add one of the blocks below to ~/.hermes/config.yaml under `mcp_servers:`
+
+mcp_servers:
+  # Option A (Recommended when Market Tracker server is running on localhost/LAN):
+  # Connects over HTTP to FastAPI (`./start.sh`) and shares live PriceStore, NewsStore, and TickerCache.
+  market_tracker:
+    url: "http://localhost:8000/mcp"
+    # Uncomment if you set HERMES_MCP_TOKEN in .env:
+    # headers:
+    #   Authorization: "Bearer ${HERMES_MCP_TOKEN}"
+    timeout: 90
+
+  # Option B (Standalone stdio subprocess managed by Hermes Agent):
+  # Use this if you don't want to keep the FastAPI server running separately.
+  # market_tracker_stdio:
+  #   command: "/path/to/market-tracker-telegrambot/.venv/bin/python"
+  #   args:
+  #     - "-m"
+  #     - "app.mcp.server"
+  #   env:
+  #     PYTHONPATH: "/path/to/market-tracker-telegrambot"

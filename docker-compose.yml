@@ -1,9 +1,23 @@
 services:
-  commodity-tracker:
+  market-tracker:
     build: .
+    image: market-tracker:latest
     env_file: .env
     ports:
       - "8000:8000"
     volumes:
+      # ChromaDB ticker cache and subscriber list persist here. The container
+      # runs as uid 1000, so this stays writable for the usual host user.
       - ./data:/app/data
-    restart: always
+    restart: unless-stopped
+    # The target host is a GCP e2-micro with 1GB of RAM. Capping the container
+    # means an in-process leak gets the container OOM-killed and restarted
+    # rather than taking the whole VM down with it.
+    mem_limit: 768m
+    logging:
+      # The default json-file driver grows without bound, which fills a small
+      # VM disk over a 24/7 run.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

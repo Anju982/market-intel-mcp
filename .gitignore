@@ -162,4 +162,12 @@ data/
 .gemini_security/
 test_charts/
 .worktrees/
-.worktrees/
+
+# Agent / assistant scratch space
+.superpowers/
+.conductor/
+.todos
+.claude/settings.local.json
+
+# Ruff
+.ruff_cache/

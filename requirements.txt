@@ -1,24 +1,46 @@
+# Runtime dependencies. Single source of truth: pyproject.toml reads this
+# file via [tool.setuptools.dynamic]. Keep it sorted and comment-grouped.
+
+# ── Web service ───────────────────────────────────────────────────────────────
 fastapi>=0.110.0
 uvicorn[standard]>=0.29.0
-websocket-client>=1.7.0
-python-dotenv>=1.0.0
-python-dotenv>=1.0.0
-requests>=2.31.0
-fredapi >= 0.5.2
-pandas>=2.2.0
-plotly>=5.18.0
-yfinance>=0.2.37
-chromadb>=0.5.0
+pydantic>=2.6.0
+
+# ── HTTP & async I/O ──────────────────────────────────────────────────────────
 aiohttp>=3.9.0
-websockets>=12.0
-duckduckgo-search>=6.0.0
-duckduckgo-search>=6.0.0
-google-genai>=1.0.0
-kaleido==1.2.0
-Pillow>=9.0.0
-python-telegram-bot>=20.0
 httpx>=0.24.0
+requests>=2.31.0
+websockets>=12.0
+
+# ── Market data ───────────────────────────────────────────────────────────────
+yfinance>=0.2.37
+pandas>=2.2.0
+
+# ── Charting (kaleido renders Plotly figures to PNG via headless Chrome) ──────
+# kaleido==1.2.0 declares only choreographer>=1.1.1 (no upper bound), so a
+# fresh install pulls whatever choreographer is newest. choreographer 1.4.0
+# changed its Chromium launch API in a way 1.2.0 doesn't speak, breaking
+# rendering with: "Chromium.get_cli() received invalid args: dict_keys(['headers'])".
+# kaleido>=1.5.2 is the first release that correctly requires choreographer>=1.4.0.
+# Verified: a clean venv with kaleido==1.2.0 + choreographer==1.4.0 fails to
+# render; kaleido==1.5.2 + choreographer==1.4.0 renders correctly.
+plotly>=5.18.0
+kaleido>=1.5.2
+Pillow>=9.0.0
+
+# ── AI & NLP ──────────────────────────────────────────────────────────────────
+google-genai>=1.0.0
 huggingface-hub>=0.20.0
-pytest-mock>=3.12.0
-ddgs
+
+# ── Ticker vector cache ───────────────────────────────────────────────────────
+chromadb>=0.5.0
+
+# ── OSINT sources ─────────────────────────────────────────────────────────────
+duckduckgo-search>=6.0.0
 twikit==2.2.0
+
+# ── Telegram interface ────────────────────────────────────────────────────────
+python-telegram-bot>=20.0
+
+# ── Configuration ─────────────────────────────────────────────────────────────
+python-dotenv>=1.0.0

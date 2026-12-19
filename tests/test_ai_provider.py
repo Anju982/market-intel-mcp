@@ -1,15 +1,14 @@
 import base64
-import json
 import os
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.core.ai_provider import (
-    AIClient,
     DEFAULT_GEMINI_MODEL,
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OLLAMA_VISION_MODEL,
+    AIClient,
     get_ai_client,
     parse_json_response,
     reset_ai_client,
@@ -153,9 +152,7 @@ class TestAIProvider(unittest.IsolatedAsyncioTestCase):
         client = AIClient(provider="ollama", ollama_api_key="secret-ollama-key")
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
-        mock_response.json.return_value = {
-            "models": [{"name": "gpt-oss:120b"}, {"name": "qwen3-vl:235b-cloud"}]
-        }
+        mock_response.json.return_value = {"models": [{"name": "gpt-oss:120b"}, {"name": "qwen3-vl:235b-cloud"}]}
 
         mock_http = AsyncMock()
         mock_http.get.return_value = mock_response

@@ -1,6 +1,8 @@
 # Git
 .git
 .gitignore
+.git-blame-ignore-revs
+.github/
 
 # Python
 __pycache__/
@@ -12,17 +14,46 @@ env/
 venv/
 .venv/
 venvcomodity/
+*.egg-info/
+build/
+dist/
 
-# Project Specific
+# Caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets & local state
+.env
+.env.example
 data/
 .gemini_security/
 test_charts/
-.env
-.env.example
-*.md
-TICKER_RESOLVER_INSTRUCTIONS.md
+
+# Tests & tooling (not needed at runtime)
 tests/
-test/
+.pre-commit-config.yaml
+.editorconfig
+Makefile
+requirements-dev.txt
+
+# Docs — README.md is kept so `pip install .` can read the declared readme
+docs/
+hermes/
+AGENTS.md
+CHANGELOG.md
+CONTRIBUTING.md
+SECURITY.md
+
+# Agent scratch
+.superpowers/
+.conductor/
+.jules/
+.claude/
+.todos
+.worktrees/
 
 # IDEs
 .idea/

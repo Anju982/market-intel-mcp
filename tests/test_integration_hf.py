@@ -21,10 +21,12 @@ async def test_integration():
     engine.nlp.categorize_news = AsyncMock(return_value="Energy")
 
     # Mock search signals
-    engine.get_search_signals = AsyncMock(return_value=[
-        {"title": "Oil surges", "body": "Oil prices are up 5% today due to supply concerns."},
-        {"title": "Tech stocks fall", "body": "NASDAQ dropped as interest rates rose."},
-    ])
+    engine.get_search_signals = AsyncMock(
+        return_value=[
+            {"title": "Oil surges", "body": "Oil prices are up 5% today due to supply concerns."},
+            {"title": "Tech stocks fall", "body": "NASDAQ dropped as interest rates rose."},
+        ]
+    )
 
     # Mock unified AI client
     engine.ai_client.generate_text = AsyncMock(return_value="Synthesized Report")

@@ -1,7 +1,8 @@
 # tests/test_alias_expansion.py
 
 import pytest
-from app.core.ticker_resolver import get_ticker_resolver, get_cached_aliases_display
+
+from app.core.ticker_resolver import get_cached_aliases_display, get_ticker_resolver
 
 
 @pytest.mark.asyncio
@@ -17,7 +18,7 @@ async def test_regional_commodity_alias():
     resolver = get_ticker_resolver()
     result = await resolver.resolve("uk oil")
     assert result["key"] == "BRENT"
-    assert result["yf"] == "BZ=F"         # Derived from RESOLVED_TABLE
+    assert result["yf"] == "BZ=F"  # Derived from RESOLVED_TABLE
     assert result["matched_via"] == "alias"
 
 

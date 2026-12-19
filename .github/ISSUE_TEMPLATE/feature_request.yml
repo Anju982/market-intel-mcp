@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a new capability or data source
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve
+      description: Describe the gap, not the implementation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Which surface would this touch
+      multiple: true
+      options:
+        - Telegram bot
+        - HTTP API
+        - MCP (Hermes Agent)
+        - OSINT monitor
+        - Ticker resolution
+        - AI providers
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Resource constraints
+      description: >
+        The target deployment is a GCP e2-micro with 1 GB of RAM. Note any new
+        model, index or always-on process this would require.

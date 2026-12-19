@@ -2,7 +2,6 @@ import asyncio
 import logging
 import os
 from datetime import datetime
-from typing import Dict, List, Optional
 
 from duckduckgo_search import DDGS
 
@@ -35,9 +34,9 @@ OPERATIONAL CONSTRAINTS:
 class MarketIntelligence:
     def __init__(
         self,
-        gemini_api_key: Optional[str] = None,
-        finhub_api_key: Optional[str] = None,
-        ai_client: Optional[AIClient] = None,
+        gemini_api_key: str | None = None,
+        finhub_api_key: str | None = None,
+        ai_client: AIClient | None = None,
     ):
         self.finhub_api_key = finhub_api_key
         if ai_client is not None:
@@ -56,9 +55,10 @@ class MarketIntelligence:
     def is_configured(self) -> bool:
         return self.ai_client.is_configured()
 
-    async def get_search_signals(self, query: str, max_results: int = 5) -> List[Dict]:
+    async def get_search_signals(self, query: str, max_results: int = 5) -> list[dict]:
         """Fetch raw search signals from DuckDuckGo."""
         try:
+
             def _search():
                 with DDGS() as ddgs:
                     return list(ddgs.text(query, max_results=max_results))
@@ -69,19 +69,20 @@ class MarketIntelligence:
             logger.error(f"DuckDuckGo search error: {e}")
             return []
 
-    async def search_news_finhub(self, symbol: str) -> List[Dict]:
+    async def search_news_finhub(self, symbol: str) -> list[dict]:
         """Fetch news from Finnhub for a symbol."""
         if not self.finhub_api_key:
             return []
         from app.core.news import fetch_symbol_news_async
+
         return await fetch_symbol_news_async(symbol, self.finhub_api_key)
 
-    async def search_news_ddg(self, symbol: str, category: str) -> List[Dict]:
+    async def search_news_ddg(self, symbol: str, category: str) -> list[dict]:
         """Fetch news from DuckDuckGo for a symbol."""
         query = f"{symbol} {category} market news latest"
         return await self.get_search_signals(query, max_results=10)
 
-    async def search_agent(self, symbol: str, category: str, tech_ticker: str = None) -> Dict:
+    async def search_agent(self, symbol: str, category: str, tech_ticker: str | None = None) -> dict:
         """Web Search Agent: Aggregates news from Finnhub and DuckDuckGo."""
         ticker = tech_ticker or symbol
         fh_ticker = ticker.split(":")[-1].replace("_", "") if ":" in ticker else ticker
@@ -100,8 +101,8 @@ class MarketIntelligence:
         self,
         symbol: str,
         category: str,
-        current_metrics: Dict,
-        historical_data: Optional[List] = None,
+        current_metrics: dict,
+        historical_data: list | None = None,
     ) -> str:
         """Synthesize market intelligence using the configured AI provider."""
         if not self.ai_client.is_configured():
@@ -110,7 +111,7 @@ class MarketIntelligence:
         search_query = f"{symbol} {category} market news technical analysis geopolitical risk {datetime.now().strftime('%Y-%m-%d')}"
         signals = await self.get_search_signals(search_query)
 
-        signal_text_parts: List[str] = []
+        signal_text_parts: list[str] = []
         if self.nlp and signals:
             nlp_tasks = []
             top_signals = signals[:3]
@@ -142,7 +143,7 @@ class MarketIntelligence:
         SYMBOL: {symbol}
         CATEGORY: {category}
         CURRENT METRICS: {current_metrics}
-        HISTORICAL SNAPSHOT: {historical_data[:10] if historical_data else 'N/A'}
+        HISTORICAL SNAPSHOT: {historical_data[:10] if historical_data else "N/A"}
 
         RAW SEARCH SIGNALS:
         {signal_text}
@@ -155,9 +156,9 @@ class MarketIntelligence:
             )
         except Exception as e:
             logger.error(f"AI generation error ({self.ai_client.provider}): {e}")
-            return f"Error synthesizing intelligence: {str(e)}"
+            return f"Error synthesizing intelligence: {e!s}"
 
-    async def chat_with_analyst(self, symbol: str, query: str, context_data: Dict) -> str:
+    async def chat_with_analyst(self, symbol: str, query: str, context_data: dict) -> str:
         """Interactive chat with the market analyst persona."""
         if not self.ai_client.is_configured():
             return f"Chat unavailable: {self.ai_client.missing_key_message()}"
@@ -182,9 +183,9 @@ class MarketIntelligence:
             )
         except Exception as e:
             logger.error(f"AI chat error ({self.ai_client.provider}): {e}")
-            return f"Error during chat: {str(e)}"
+            return f"Error during chat: {e!s}"
 
-    async def synthesize_geopolitical_threat(self, osint_data: Dict) -> str:
+    async def synthesize_geopolitical_threat(self, osint_data: dict) -> str:
         """Synthesize geopolitical threat analysis from OSINT signals."""
         if not self.ai_client.is_configured():
             return f"Threat synthesis unavailable: {self.ai_client.missing_key_message()}"
@@ -227,7 +228,7 @@ class MarketIntelligence:
 
 
 # Singleton instance
-intelligence_engine: Optional[MarketIntelligence] = None
+intelligence_engine: MarketIntelligence | None = None
 
 
 def get_intelligence_engine() -> MarketIntelligence:
