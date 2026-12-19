@@ -3,7 +3,7 @@
 # The Playwright image ships the system libraries headless Chrome needs.
 # Kaleido 1.x no longer bundles Chromium, so chart rendering depends on them;
 # see docs/guides/kaleido-chrome-fix.md.
-FROM mcr.microsoft.com/playwright/python:v1.44.0-jammy
+FROM mcr.microsoft.com/playwright/python:v1.66.1-jammy
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
