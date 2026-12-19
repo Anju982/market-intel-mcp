@@ -1,4 +1,11 @@
-# Plan: Fix Kaleido Chrome Error on GCP Server
+# Fix Kaleido Chrome Error on GCP Server
+
+> **Historical plan**, written when this fix was first implemented. The
+> Dockerfile change it proposes landed; see it for the current approach
+> (`plotly_get_chrome` run as the non-root runtime user, gated at build time
+> by `scripts/verify_kaleido.py`). Kept for the explanation of *why*. The
+> version note in step 2 below is stale — see `requirements.txt` for the
+> current reasoning on the `kaleido` pin.
 
 The error `Chart error: Kaleido requires Google Chrome to be installed` occurs because recent versions of Kaleido (v1.0.0+) no longer bundle a Chromium browser. They instead rely on a system-installed version of Chrome or Chromium.
 

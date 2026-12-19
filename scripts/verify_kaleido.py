@@ -39,7 +39,7 @@ def verify_kaleido():
     except Exception as e:
         print(f"FAILURE: Could not generate chart image. Error: {e}")
         print("\nPossible solutions:")
-        print("1. Run: pip install kaleido==1.2.0")
+        print("1. Run: pip install -U kaleido  (see requirements.txt for the minimum version)")
         print("2. Run: plotly_get_chrome")
         print(
             "3. Ensure system libraries are installed: sudo apt-get install -y libnss3 libatk-bridge2.0-0 libcups2 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpangocairo-1.0-0 libxshmfence1 libx11-xcb1 xvfb"
