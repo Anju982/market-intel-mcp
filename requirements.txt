@@ -14,7 +14,7 @@ websockets>=12.0
 
 # ── Market data ───────────────────────────────────────────────────────────────
 yfinance>=1.8.0
-pandas>=2.2.0
+pandas>=2.3.3
 
 # ── Charting (kaleido renders Plotly figures to PNG via headless Chrome) ──────
 # kaleido==1.2.0 declares only choreographer>=1.1.1 (no upper bound), so a
