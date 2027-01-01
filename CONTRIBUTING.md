@@ -3,8 +3,8 @@
 ## Getting set up
 
 ```bash
-git clone https://github.com/Anju982/market-tracker-telegrambot.git
-cd market-tracker-telegrambot
+git clone https://github.com/Anju982/market-intel-mcp.git
+cd market-intel-mcp
 make dev          # venv + runtime deps + dev deps + pre-commit hooks
 cp .env.example .env
 ```

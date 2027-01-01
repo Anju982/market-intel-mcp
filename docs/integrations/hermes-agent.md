@@ -37,7 +37,7 @@ hermes mcp add market_tracker_stdio --command "market-tracker-mcp"
 Otherwise invoke the module directly:
 ```bash
 hermes mcp add market_tracker_stdio \
-  --command "/path/to/market-tracker-telegrambot/.venv/bin/python" \
+  --command "/path/to/market-intel-mcp/.venv/bin/python" \
   --args "-m" "app.mcp.server"
 ```
 In that case `PYTHONPATH` must point at the repo root, as shown in `hermes/config.example.yaml`.

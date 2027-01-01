@@ -13,12 +13,12 @@ mcp_servers:
   # Option B (Standalone stdio subprocess managed by Hermes Agent):
   # Use this if you don't want to keep the FastAPI server running separately.
   # market_tracker_stdio:
-  #   command: "/path/to/market-tracker-telegrambot/.venv/bin/python"
+  #   command: "/path/to/market-intel-mcp/.venv/bin/python"
   #   args:
   #     - "-m"
   #     - "app.mcp.server"
   #   env:
-  #     PYTHONPATH: "/path/to/market-tracker-telegrambot"
+  #     PYTHONPATH: "/path/to/market-intel-mcp"
 
   # FinSense financial-news sentiment (public Gradio Space, streamable HTTP).
   # Tools: analyze_sentiment, analyze_headlines, model_status. No auth needed;
