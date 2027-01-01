@@ -125,7 +125,7 @@ at this repo.
 
 **Backend** FastAPI · uvicorn · `websockets` · yfinance · pandas
 **Bot** python-telegram-bot
-**AI** Ollama Cloud (`gpt-oss:120b`, `qwen3-vl:235b-cloud`) or Gemini
+**AI** Ollama Cloud (`gpt-oss:120b`, `glm-5.3-flash`) or Gemini
 (`gemini-2.5-flash`) · Ollama Cloud `clef-2` for news sentiment
 **Storage** ChromaDB vector cache · in-memory stores
 **Charts** Plotly · Kaleido

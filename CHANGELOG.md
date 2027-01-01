@@ -19,6 +19,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The default Ollama vision model is `glm-5.3-flash`; `qwen3-vl:235b-cloud` was
+  retired. Update `OLLAMA_VISION_MODEL` if your `.env` still names it.
 - News sentiment and sector tags come from an Ollama decision model
   (`OLLAMA_DECISION_MODEL`, default `clef-2`). It needs `OLLAMA_API_KEY` with a
   paid plan or usage credits, even when `AI_PROVIDER=gemini`.

@@ -102,7 +102,7 @@ AI_FIELDS = [
     Field(
         "OLLAMA_VISION_MODEL",
         "Ollama vision model",
-        default="qwen3-vl:235b-cloud",
+        default="glm-5.3-flash",
         condition=lambda a: a.get("AI_PROVIDER", "ollama") == "ollama",
     ),
     Field(

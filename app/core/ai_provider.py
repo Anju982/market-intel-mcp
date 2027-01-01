@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 SUPPORTED_PROVIDERS = ("ollama", "gemini")
 DEFAULT_OLLAMA_BASE_URL = "https://ollama.com"
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b"
-DEFAULT_OLLAMA_VISION_MODEL = "qwen3-vl:235b-cloud"
+DEFAULT_OLLAMA_VISION_MODEL = "glm-5.3-flash"
 DEFAULT_OLLAMA_DECISION_MODEL = "clef-2"
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
