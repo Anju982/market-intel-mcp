@@ -29,8 +29,8 @@ if [ -z "${FinHubAPI:-}" ]; then
     warn "FinHubAPI is not set. Live prices and company news will be unavailable."
 fi
 
-if [ -z "${HUGGINGFACE_TOKEN:-}" ]; then
-    warn "HUGGINGFACE_TOKEN is not set. News will not be sentiment-enriched."
+if [ -z "${OLLAMA_API_KEY:-}" ]; then
+    warn "OLLAMA_API_KEY is not set. News will not be sentiment-enriched."
 fi
 
 case "$(echo "${AI_PROVIDER:-ollama}" | tr '[:upper:]' '[:lower:]')" in

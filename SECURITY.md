@@ -15,7 +15,7 @@ Only the `main` branch receives security fixes.
 
 ## Operational notes
 
-This service holds credentials for Telegram, Finnhub, Hugging Face, and
+This service holds credentials for Telegram, Finnhub, and
 whichever AI provider is active. A few deployment points are worth calling
 out:
 

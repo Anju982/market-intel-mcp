@@ -11,14 +11,12 @@ async def test_integration():
 
     os.environ["AI_PROVIDER"] = "ollama"
     os.environ["OLLAMA_API_KEY"] = "fake_ollama"
-    os.environ["HUGGINGFACE_TOKEN"] = "fake_hf"
     reset_ai_client()
 
     engine = MarketIntelligence()
 
     # Mock NLP service methods to avoid real API calls
-    engine.nlp.get_sentiment = AsyncMock(return_value={"label": "positive", "score": 0.95})
-    engine.nlp.categorize_news = AsyncMock(return_value="Energy")
+    engine.nlp.analyze = AsyncMock(return_value=({"label": "positive", "score": 0.95}, "Energy"))
 
     # Mock search signals
     engine.get_search_signals = AsyncMock(
@@ -35,8 +33,9 @@ async def test_integration():
 
     print(f"Result: {result}")
     assert result == "Synthesized Report"
-    assert engine.nlp.get_sentiment.called
-    assert engine.nlp.categorize_news.called
+    assert engine.nlp.analyze.called
+    prompt = engine.ai_client.generate_text.call_args.kwargs["prompt"]
+    assert "[Energy] Oil surges (Sentiment: positive, Score: 0.95)" in prompt
     assert engine.ai_client.generate_text.called
     print("Integration test passed!")
 

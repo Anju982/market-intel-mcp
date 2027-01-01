@@ -55,7 +55,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_market_news",
-        "description": "Fetch latest market news enriched with FinBERT sentiment and sector tags. Omit query for general global market news.",
+        "description": "Fetch latest market news enriched with sentiment and sector tags. Omit query for general global market news.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -340,17 +340,6 @@ def _compact_quote(quote: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _compact_article(article: dict[str, Any]) -> dict[str, Any]:
-    """Headline, link and source from a raw Yahoo news item."""
-    content = article.get("content") or article
-    return {
-        "title": content.get("title"),
-        "url": (content.get("canonicalUrl") or {}).get("url") or content.get("link"),
-        "publisher": (content.get("provider") or {}).get("displayName") or content.get("publisher"),
-        "published": content.get("pubDate"),
-    }
-
-
 async def _resolve_or_raise(query: str) -> dict[str, Any]:
     if not query or not query.strip():
         raise ValueError("Missing required 'query' parameter.")
@@ -472,62 +461,27 @@ async def _run_tool(
             res = await _resolve_or_raise(str(query))
             yf_sym = res["yf"]
 
-        try:
-            from app.core.synergy_provider import get_synergy_provider
+        from app.core.synergy_provider import get_synergy_provider
 
-            provider = get_synergy_provider()
-            data = await provider.get_synergy_data(symbol=yf_sym, news_store=news_store)
-            articles = (data.get("articles") or [])[:limit]
-            return _json_result(
-                {
-                    "symbol": res["display"] if res else "GENERAL_MARKET",
-                    "consensus_score": data.get("consensus_score"),
-                    "article_count": len(articles),
-                    "articles": articles,
-                    **({"warning": data["warning"]} if data.get("warning") else {}),
-                }
-            ), False
-        except ValueError as nlp_err:
-            # Graceful fallback when HUGGINGFACE_TOKEN is not configured
-            loop = asyncio.get_running_loop()
-            target = yf_sym or "SPY"
-            raw = await loop.run_in_executor(None, yf_core.get_ticker_news, target, limit)
-            return _json_result(
-                {
-                    "symbol": res["display"] if res else "GENERAL_MARKET",
-                    "warning": str(nlp_err),
-                    "article_count": len(raw),
-                    "articles": [_compact_article(article) for article in raw],
-                }
-            ), False
+        provider = get_synergy_provider()
+        data = await provider.get_synergy_data(symbol=yf_sym, news_store=news_store)
+        articles = (data.get("articles") or [])[:limit]
+        return _json_result(
+            {
+                "symbol": res["display"] if res else "GENERAL_MARKET",
+                "consensus_score": data.get("consensus_score"),
+                "article_count": len(articles),
+                "articles": articles,
+                **({"warning": data["warning"]} if data.get("warning") else {}),
+            }
+        ), False
 
     if name == "get_market_mood":
         res = await _resolve_or_raise(args.get("query", ""))
         from app.core.synergy_provider import get_synergy_provider
 
-        try:
-            provider = get_synergy_provider()
-            data = await provider.get_synergy_data(symbol=res["yf"], news_store=news_store)
-        except ValueError as nlp_err:
-            # Graceful fallback when HUGGINGFACE_TOKEN is not configured,
-            # matching get_market_news above — sentiment/news enrichment
-            # is unavailable, but technicals can still be reported.
-            now = datetime.now()
-            loop = asyncio.get_running_loop()
-            hist = await loop.run_in_executor(None, get_historical_prices, res["yf"], now - timedelta(days=30), now)
-            tech_data: dict[str, Any] = {}
-            if hist:
-                df = pd.DataFrame(hist)
-                df = technical.calculate_indicators(df)
-                latest = technical.get_latest_indicators(df)
-                price = float(df["price"].iloc[-1]) if "price" in df.columns and not df.empty else None
-                sma20 = latest.get("sma_20")
-                tech_data = {
-                    "price": price,
-                    "sma20": sma20,
-                    "bullish": price is not None and sma20 is not None and price > sma20,
-                }
-            data = {"articles": [], "consensus_score": None, "technical": tech_data, "warning": str(nlp_err)}
+        provider = get_synergy_provider()
+        data = await provider.get_synergy_data(symbol=res["yf"], news_store=news_store)
         mood_payload: dict[str, Any] = {
             "symbol": res["display"],
             "yf": res["yf"],

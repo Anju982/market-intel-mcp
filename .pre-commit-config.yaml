@@ -26,6 +26,6 @@ repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.21.2
     hooks:
-      # The repo handles live API keys for Telegram, Finnhub, Gemini, Ollama
-      # and Hugging Face; this is the last line of defence before a push.
+      # The repo handles live API keys for Telegram, Finnhub, Gemini and
+      # Ollama; this is the last line of defence before a push.
       - id: gitleaks

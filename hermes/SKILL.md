@@ -18,7 +18,7 @@ Use the `market-tracker` MCP server whenever the user asks about financial marke
    - Ideal for quick price checks and portfolio spot lookups.
 
 3. **`get_market_news(query?, limit?)`**
-   - Fetch latest market news enriched with FinBERT sentiment and sector tags (Energy, Tech, Finance, Commodities, Macroeconomics, Geopolitics).
+   - Fetch latest market news enriched with sentiment and sector tags (Energy, Tech, Finance, Commodities, Macroeconomics, Geopolitics).
    - Omit `query` for general global market news.
 
 4. **`get_market_mood(query)`**

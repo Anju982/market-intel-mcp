@@ -51,8 +51,7 @@ async def test_technical_block_still_populated_with_enriched_articles():
     provider.api_key = None
     articles = [{"title": "Oil prices surge on OPEC cuts", "url": "https://example.com/1", "publisher": "Reuters"}]
 
-    provider.nlp.get_sentiment = AsyncMock(return_value={"label": "positive", "score": 0.9})
-    provider.nlp.categorize_news = AsyncMock(return_value="Energy")
+    provider.nlp.analyze = AsyncMock(return_value=({"label": "positive", "score": 0.9}, "Energy"))
 
     with (
         patch("app.core.synergy_provider.yf_core.get_ticker_news", return_value=articles),
@@ -62,3 +61,21 @@ async def test_technical_block_still_populated_with_enriched_articles():
 
     assert data["technical"]["price"] is not None
     assert data["consensus_score"] == pytest.approx(0.9)
+
+
+@pytest.mark.asyncio
+async def test_news_is_returned_unenriched_without_an_ollama_key(monkeypatch):
+    monkeypatch.setenv("OLLAMA_API_KEY", "")
+    provider = SynergyDataProvider()
+    provider.api_key = None
+
+    with (
+        patch("app.core.synergy_provider.yf_core.get_ticker_news", return_value=[{"title": "Oil surges"}]),
+        patch("app.core.synergy_provider.get_historical_prices", return_value=_fake_history()),
+    ):
+        data = await provider.get_synergy_data(symbol="CL=F")
+
+    assert [(a["title"], a["enriched"]) for a in data["articles"]] == [("Oil surges", False)]
+    assert data["consensus_score"] is None
+    assert data["technical"] != {}
+    assert "OLLAMA_API_KEY is not configured" in data["warning"]

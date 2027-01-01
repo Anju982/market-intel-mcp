@@ -34,7 +34,6 @@ Pillow>=9.0.0
 
 # ── AI & NLP ──────────────────────────────────────────────────────────────────
 google-genai>=1.0.0
-huggingface-hub>=0.20.0
 
 # ── Ticker vector cache ───────────────────────────────────────────────────────
 # chromadb's DefaultEmbeddingFunction calls tokenizer.enable_truncation(), which
