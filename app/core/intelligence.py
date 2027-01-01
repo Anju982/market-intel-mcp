@@ -31,6 +31,14 @@ OPERATIONAL CONSTRAINTS:
 """
 
 
+class SynthesisFailure(str):
+    """An error message returned where a report was expected.
+
+    Still a str, so the bot and API display it as before, while callers that
+    need to tell success from failure can check the type.
+    """
+
+
 class MarketIntelligence:
     def __init__(
         self,
@@ -106,7 +114,7 @@ class MarketIntelligence:
     ) -> str:
         """Synthesize market intelligence using the configured AI provider."""
         if not self.ai_client.is_configured():
-            return f"Intelligence synthesis unavailable: {self.ai_client.missing_key_message()}"
+            return SynthesisFailure(f"Intelligence synthesis unavailable: {self.ai_client.missing_key_message()}")
 
         search_query = f"{symbol} {category} market news technical analysis geopolitical risk {datetime.now().strftime('%Y-%m-%d')}"
         signals = await self.get_search_signals(search_query)
@@ -156,7 +164,7 @@ class MarketIntelligence:
             )
         except Exception as e:
             logger.error(f"AI generation error ({self.ai_client.provider}): {e}")
-            return f"Error synthesizing intelligence: {e!s}"
+            return SynthesisFailure(f"Error synthesizing intelligence: {e!s}")
 
     async def chat_with_analyst(self, symbol: str, query: str, context_data: dict) -> str:
         """Interactive chat with the market analyst persona."""
@@ -188,7 +196,7 @@ class MarketIntelligence:
     async def synthesize_geopolitical_threat(self, osint_data: dict) -> str:
         """Synthesize geopolitical threat analysis from OSINT signals."""
         if not self.ai_client.is_configured():
-            return f"Threat synthesis unavailable: {self.ai_client.missing_key_message()}"
+            return SynthesisFailure(f"Threat synthesis unavailable: {self.ai_client.missing_key_message()}")
 
         threat_level = osint_data.get("threat_level", "Unknown")
         threat_score = osint_data.get("threat_score", 0)
@@ -224,7 +232,7 @@ class MarketIntelligence:
             )
         except Exception as e:
             logger.error(f"Geopolitical synthesis error ({self.ai_client.provider}): {e}")
-            return "Error synthesizing threat level analysis."
+            return SynthesisFailure("Error synthesizing threat level analysis.")
 
 
 # Singleton instance

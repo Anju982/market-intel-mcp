@@ -109,11 +109,11 @@ def get_top_movers(screener_type: str = "gainers", limit: int = 10) -> list[dict
     Fetches top movers using yfinance's predefined screener queries.
     Supported types: 'gainers', 'losers', 'most_actives', or any name in
     yf.PREDEFINED_SCREENER_QUERIES (e.g. 'day_gainers', 'undervalued_growth_stocks').
+
+    Raises on failure, so that an outage is not mistaken for a quiet market.
     """
     query_name = _SCREENER_QUERY_ALIASES.get(screener_type, screener_type)
-    try:
-        response = yf.screen(query_name, count=limit)
-        return (response.get("quotes", []) if isinstance(response, dict) else [])[:limit]
-    except Exception as e:
-        logger.error(f"Error fetching top movers ({screener_type} -> {query_name}): {e}")
-        return []
+    response = yf.screen(query_name, count=limit)
+    if not isinstance(response, dict):
+        raise RuntimeError(f"Unexpected screener response for '{query_name}'.")
+    return response.get("quotes", [])[:limit]

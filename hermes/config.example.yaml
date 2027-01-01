@@ -2,7 +2,7 @@
 
 mcp_servers:
   # Option A (Recommended when Market Tracker server is running on localhost/LAN):
-  # Connects over HTTP to FastAPI (`./start.sh`) and shares live PriceStore, NewsStore, and TickerCache.
+  # Connects over HTTP to FastAPI (`./start.sh`) and shares its NewsStore and TickerCache.
   market_tracker:
     url: "http://localhost:8000/mcp"
     # Uncomment if you set HERMES_MCP_TOKEN in .env:

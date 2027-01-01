@@ -70,12 +70,16 @@ Run with `uvicorn app.services.main:app`, or `./start.sh`.
 1. Normalize input
 2. `ALIAS_RULES` ("gold" -> "GOLD") — 189 entries
 3. `RESOLVED_TABLE` canonical mappings
-4. ChromaDB vector cache (L1 memory, then L2 on disk)
-5. Regex-based dynamic derivation (`_derive_tickers`)
-6. `yfinance.Search` discovery for brands and company names
-7. LLM fallback via the active provider
+4. In-memory L1 cache
+5. Literal symbols: exchange-qualified tickers, known crypto, currency pairs
+6. Any other single word of up to 10 characters: `yfinance.Search` decides
+   whether it is a ticker or a company name. If that finds nothing, the word is
+   taken literally with low confidence and not cached
+7. ChromaDB vector cache (L2 on disk), for longer or multi-word input
+8. `yfinance.Search` discovery for brands and company names
+9. LLM fallback via the active provider
 
-Hits from 5-7 are written back to the cache, so the expensive paths run once
+Confirmed hits are written back to the cache, so the expensive paths run once
 per query.
 
 ## Testing

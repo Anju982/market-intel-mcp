@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Company names such as "shopify" or "airbus" were treated as ticker symbols;
+  single words are now looked up on Yahoo Finance first.
+- MCP tools reported a failed AI report, vision analysis or stock screener as
+  success.
+- A sentiment API outage produced a neutral `0.0` consensus score instead of
+  none.
+- `get_market_intelligence` wrote its briefing without a current price.
+
 ### Added
 
 - Hermes Agent MCP support: 10 market, technical, vision and OSINT tools over

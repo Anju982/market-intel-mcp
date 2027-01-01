@@ -13,7 +13,7 @@ from app.core import technical
 from app.core import yfinance as yf_core
 from app.core.ai_provider import get_ai_client
 from app.core.historical import get_historical_prices
-from app.core.intelligence import get_intelligence_engine
+from app.core.intelligence import SynthesisFailure, get_intelligence_engine
 from app.core.ticker_resolver import get_ticker_resolver
 from app.core.vision_agent import get_vision_agent
 
@@ -249,9 +249,10 @@ async def call_mcp_tool(
                 return _json_result(
                     {
                         "symbol": res["display"] if res else "GENERAL_MARKET",
-                        "consensus_score": data.get("consensus_score", 0.0),
+                        "consensus_score": data.get("consensus_score"),
                         "article_count": len(articles),
                         "articles": articles,
+                        **({"warning": data["warning"]} if data.get("warning") else {}),
                     }
                 ), False
             except ValueError as nlp_err:
@@ -341,23 +342,38 @@ async def call_mcp_tool(
             res = await _resolve_or_raise(args.get("query", ""))
             display = res["display"]
             category = _resolve_category(display)
-            current_metrics = (price_store.get_symbol(display) if price_store else None) or {}
-
             now = datetime.now()
             loop = asyncio.get_running_loop()
+            info = await loop.run_in_executor(None, yf_core.get_ticker_info, res["yf"])
+            current_metrics = {}
+            if info and info.get("last_price") is not None:
+                current_metrics = {
+                    "price": info["last_price"],
+                    "previous_close": info.get("previous_close"),
+                    "change_pct": info.get("change_pct"),
+                    "currency": info.get("currency"),
+                }
+
             hist = await loop.run_in_executor(None, get_historical_prices, res["yf"], now - timedelta(days=7), now)
 
             engine = get_intelligence_engine()
             report = await engine.synthesize_market_view(display, category, current_metrics, hist)
-            return _json_result(
-                {
-                    "symbol": display,
-                    "category": category,
-                    "ai_provider": engine.ai_client.provider,
-                    "ai_model": engine.ai_client.active_model,
-                    "report": report,
-                }
-            ), False
+            if isinstance(report, SynthesisFailure):
+                return [{"type": "text", "text": str(report)}], True
+
+            intel_payload: dict[str, Any] = {
+                "symbol": display,
+                "category": category,
+                "ai_provider": engine.ai_client.provider,
+                "ai_model": engine.ai_client.active_model,
+                "quote": current_metrics,
+                "report": report,
+            }
+            if not current_metrics:
+                intel_payload["warning"] = (
+                    f"No current quote for '{res['yf']}'; the report was written without a live price."
+                )
+            return _json_result(intel_payload), False
 
         if name == "get_osint_threat_assessment":
             from app.core.osint.monitor_manager import MonitorManager
@@ -368,10 +384,12 @@ async def call_mcp_tool(
             osint_data = await manager.get_latest_monitor_data(force_refresh=bool(args.get("refresh", False)))
 
             ai_brief = None
+            ai_brief_error = None
             if args.get("include_ai_brief", True):
                 engine = get_intelligence_engine()
-                if engine.is_configured():
-                    ai_brief = await engine.synthesize_geopolitical_threat(osint_data)
+                ai_brief = await engine.synthesize_geopolitical_threat(osint_data)
+                if isinstance(ai_brief, SynthesisFailure):
+                    ai_brief, ai_brief_error = None, str(ai_brief)
 
             return _json_result(
                 {
@@ -384,6 +402,7 @@ async def call_mcp_tool(
                         reverse=True,
                     )[:10],
                     "ai_brief": ai_brief,
+                    "ai_brief_error": ai_brief_error,
                     "last_updated": osint_data.get("last_updated"),
                 }
             ), False
@@ -447,7 +466,8 @@ async def call_mcp_tool(
             ]
             if image_b64:
                 content.append({"type": "image", "data": image_b64, "mimeType": "image/png"})
-            return content, False
+            # The chart is still returned, but a requested analysis that failed is an error.
+            return content, analyze and "error" in (analysis or {})
 
         if name == "get_top_movers":
             screener_type = str(args.get("screener_type", "gainers"))
