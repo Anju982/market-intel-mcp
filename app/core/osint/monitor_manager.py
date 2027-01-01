@@ -55,6 +55,9 @@ class MonitorManager:
         """
         logger.info("MonitorManager: Starting full OSINT refresh...")
 
+        self.twitter.searches = self.twitter.failed_searches = 0
+        self.global_mon.status = {}
+
         # 1. Fetch Twitter signals (Tiers + Pizza Index)
         twitter_signals_task = self.twitter.scan_all_tiers()
         pizza_signals_task = self.twitter.get_pizza_index_signals()
@@ -73,11 +76,16 @@ class MonitorManager:
             new_signals.extend(sig_list)
 
         # 3. Calculate Threat Score & Level
-        threat_score = self._calculate_composite_threat_score(new_signals)
-        threat_level = self._map_score_to_level(threat_score)
+        sources = {"twitter": self.twitter.status, **self.global_mon.status}
+        if "ok" in sources.values():
+            threat_score = self._calculate_composite_threat_score(new_signals)
+            threat_level = self._map_score_to_level(threat_score)
+        else:
+            # Nothing answered, so no signals says nothing about the threat.
+            threat_score, threat_level = None, "Unknown"
 
         # 4. Update Store
-        self.news_store.update_osint_buffer(new_signals, threat_level, threat_score)
+        self.news_store.update_osint_buffer(new_signals, threat_level, threat_score, sources)
 
         return self.news_store.get_osint_data()
 

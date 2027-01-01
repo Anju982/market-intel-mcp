@@ -57,6 +57,15 @@ YFINANCE_TICKERS: dict[str, str] = {
 }
 
 
+def to_yahoo_ticker(symbol: str) -> str:
+    """Map a SYMBOL_MAP key to its Yahoo ticker; anything else passes through."""
+    ticker = YFINANCE_TICKERS.get(symbol)
+    if ticker:
+        return ticker
+    # Fallback: strip any exchange prefix (e.g. "OANDA:XAU_USD" → "XAU_USD")
+    return symbol.split(":")[-1]
+
+
 def get_historical_prices(
     symbol: str,
     start: datetime,
@@ -68,10 +77,7 @@ def get_historical_prices(
     Returns a list of { "date": ISO8601, "price": float }.
     Returns an empty list on any error so callers can handle gracefully.
     """
-    ticker = YFINANCE_TICKERS.get(symbol)
-    if not ticker:
-        # Fallback: strip any exchange prefix (e.g. "OANDA:XAU_USD" → "XAU_USD")
-        ticker = symbol.split(":")[-1] if ":" in symbol else symbol
+    ticker = to_yahoo_ticker(symbol)
 
     import logging
 

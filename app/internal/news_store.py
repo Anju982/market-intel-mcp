@@ -79,12 +79,19 @@ class NewsStore:
             logger.error(f"Failed to read subscribers: {e}")
             return []
 
-    def update_osint_buffer(self, signals: list[OSINTSignal], threat_level: str = "GREEN", threat_score: int = 0):
+    def update_osint_buffer(
+        self,
+        signals: list[OSINTSignal],
+        threat_level: str = "GREEN",
+        threat_score: int | None = 0,
+        sources: dict[str, str] | None = None,
+    ):
         """Updates the OSINT signal buffer with new telemetry."""
         self.osint_buffer = {
             "threat_level": threat_level,
             "threat_score": threat_score,
             "signals": signals,
+            "sources": sources or {},
             "last_updated": datetime.now(timezone.utc),
         }
         logger.info(f"OSINTBuffer updated: {len(signals)} signals, Threat: {threat_level} ({threat_score})")

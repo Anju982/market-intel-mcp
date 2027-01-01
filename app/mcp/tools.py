@@ -14,6 +14,7 @@ from app.core import yfinance as yf_core
 from app.core.ai_provider import get_ai_client
 from app.core.historical import get_historical_prices
 from app.core.intelligence import SynthesisFailure, get_intelligence_engine
+from app.core.quotes import get_quote_metrics
 from app.core.ticker_resolver import get_ticker_resolver
 from app.core.vision_agent import get_vision_agent
 from app.mcp.validation import validate_arguments
@@ -354,16 +355,7 @@ async def call_mcp_tool(
             category = _resolve_category(display)
             now = datetime.now()
             loop = asyncio.get_running_loop()
-            info = await loop.run_in_executor(None, yf_core.get_ticker_info, res["yf"])
-            current_metrics = {}
-            if info and info.get("last_price") is not None:
-                current_metrics = {
-                    "price": info["last_price"],
-                    "previous_close": info.get("previous_close"),
-                    "change_pct": info.get("change_pct"),
-                    "currency": info.get("currency"),
-                }
-
+            current_metrics = await get_quote_metrics(res["yf"])
             hist = await loop.run_in_executor(None, get_historical_prices, res["yf"], now - timedelta(days=7), now)
 
             engine = get_intelligence_engine()
@@ -405,6 +397,7 @@ async def call_mcp_tool(
                 {
                     "threat_level": osint_data.get("threat_level"),
                     "threat_score": osint_data.get("threat_score"),
+                    "sources": osint_data.get("sources", {}),
                     "signal_count": len(osint_data.get("signals", [])),
                     "top_signals": sorted(
                         osint_data.get("signals", []),

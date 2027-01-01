@@ -15,6 +15,7 @@ from app.core import yfinance as yf_core
 from app.core.ai_provider import get_ai_client
 from app.core.historical import get_historical_prices
 from app.core.intelligence import get_intelligence_engine
+from app.core.quotes import get_quote_metrics
 from app.core.synergy_provider import get_synergy_provider
 from app.core.ticker_resolver import get_cached_aliases_display, get_ticker_resolver
 from app.core.vision_agent import get_vision_agent
@@ -110,6 +111,20 @@ async def hello_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(f"Hello {user}! Integriti Market Bot is synced with FastAPI.")
 
 
+def _threat_status(osint_data: dict, label: str) -> str:
+    """Status line for the OSINT commands, naming any source that gave no data."""
+    level = osint_data.get("threat_level", "Unknown").upper()
+    score = osint_data.get("threat_score")
+    emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴", "BLACK": "⚫"}.get(level, "⚪")
+    score_text = "no data" if score is None else f"{score}/100"
+
+    line = f"{emoji} <b>{label}: {level} ({score_text})</b>\n"
+    missing = [name for name, state in osint_data.get("sources", {}).items() if state != "ok"]
+    if missing:
+        line += f"⚠️ <i>No data from: {', '.join(missing)}</i>\n"
+    return line
+
+
 async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
     Geopolitical & OSINT Monitor command.
@@ -139,11 +154,7 @@ async def monitor_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             freshness = f"{int(diff.total_seconds() / 60)}m ago"
 
         header = f"🌍 <b>GEOPOLITICAL MONITOR</b> (Data: {freshness})\n"
-        threat_level = osint_data.get("threat_level", "Unknown").upper()
-        threat_score = osint_data.get("threat_score", 0)
-        threat_emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴", "BLACK": "⚫"}.get(threat_level, "⚪")
-
-        status_line = f"{threat_emoji} <b>THREAT LEVEL: {threat_level} ({threat_score}/100)</b>\n"
+        status_line = _threat_status(osint_data, "THREAT LEVEL")
 
         formatted_analysis = format_intelligence(analysis)
 
@@ -172,11 +183,7 @@ async def world_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         analysis = await engine.synthesize_geopolitical_threat(osint_data)
 
         header = f"🌍 <b>WORLD MONITOR DIGEST</b> ({datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')} UTC)\n"
-        threat_level = osint_data.get("threat_level", "Unknown").upper()
-        threat_score = osint_data.get("threat_score", 0)
-        threat_emoji = {"GREEN": "🟢", "YELLOW": "🟡", "RED": "🔴", "BLACK": "⚫"}.get(threat_level, "⚪")
-
-        status_line = f"{threat_emoji} <b>STATUS: {threat_level} ({threat_score}/100)</b>\n"
+        status_line = _threat_status(osint_data, "STATUS")
 
         # Add top signals to the digest
         signals = osint_data.get("signals", [])
@@ -244,8 +251,10 @@ async def flash_alert_watchdog(context: ContextTypes.DEFAULT_TYPE):
                 except Exception as e:
                     logger.warning(f"Failed to send flash alert to {chat_id}: {e}")
 
-        # 3. Update state
-        app_data["previous_threat_level"] = current_level
+        # 3. Update state. An outage keeps the last level that was actually measured,
+        # so an escalation during it is still alerted afterwards.
+        if current_level != "UNKNOWN":
+            app_data["previous_threat_level"] = current_level
 
     except Exception as e:
         logger.error(f"Flash Watchdog error: {e}")
@@ -591,8 +600,7 @@ async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             header += f"Consensus Web Sentiment: {news_emoji} (<code>{news_scalar:.2f}</code>)\n"
 
         engine = get_intelligence_engine()
-        price_store = context.application.bot_data.get("price_store")
-        current_metrics = price_store.get_symbol(actual_symbol) or {}
+        current_metrics = await get_quote_metrics(yahoo_ticker)
         category = next(
             (cat for cat, syms in CATEGORIES.items() if actual_symbol.upper() in [s.upper() for s in syms]), "General"
         )
@@ -634,9 +642,10 @@ async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ind = technical.get_latest_indicators(df)
 
         msg = f"<b>📉 ═══ TECHNICAL INDICATORS: {actual_symbol} ═══</b>\n\n"
-        msg += f"💰 Price: <code>{ind['price']:.2f}</code>\n"
-        msg += f"📊 SMA 20: <code>{ind.get('SMA_20', 0):.2f}</code>\n"
-        msg += f"🎯 RSI 14: <code>{ind.get('RSI_14', 0):.2f}</code>\n"
+        msg += f"💰 Price: <code>{df['price'].iloc[-1]:.2f}</code>\n"
+        for label, key in (("📊 SMA 20", "sma_20"), ("🎯 RSI 14", "rsi_14")):
+            value = ind.get(key)
+            msg += f"{label}: <code>{'n/a' if value is None else f'{value:.2f}'}</code>\n"
         await update.effective_message.reply_html(msg)
     except Exception as e:
         await update.effective_message.reply_text(f"Error: {e!s}")
@@ -741,8 +750,7 @@ async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     try:
         engine = get_intelligence_engine()
-        price_store = context.application.bot_data.get("price_store")
-        current_metrics = price_store.get_symbol(actual_symbol) or {}
+        current_metrics = await get_quote_metrics(res["yf"])
         response = await engine.chat_with_analyst(actual_symbol, query, {"metrics": current_metrics})
         await update.effective_message.reply_html(format_intelligence(response))
     except Exception as e:

@@ -238,6 +238,23 @@ ALIAS_RULES = {
 }
 
 
+# Alias targets whose Yahoo ticker differs from the key. Applied to aliases only,
+# so typing a stock that shares a key (e.g. "CC", "CT") still gets the stock.
+ALIAS_YAHOO_SYMBOLS = {
+    "COPPER": "HG=F",
+    "CORN": "ZC=F",
+    "WHEAT": "ZW=F",
+    "SOYBN": "ZS=F",
+    "SUGAR": "SB=F",
+    "CC": "CC=F",
+    "KC": "KC=F",
+    "CT": "CT=F",
+    "RUT": "^RUT",
+    "HSI": "^HSI",
+    "N225": "^N225",
+}
+
+
 @lru_cache(maxsize=1)
 def get_cached_aliases_display() -> str:
     """
@@ -470,6 +487,7 @@ class TickerResolver:
         if normalized in ALIAS_RULES:
             key = ALIAS_RULES[normalized]
             result = self._build_response_from_key(key, "high", "alias")
+            result["yf"] = ALIAS_YAHOO_SYMBOLS.get(key, result["yf"])
             self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
             return result

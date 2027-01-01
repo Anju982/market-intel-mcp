@@ -199,6 +199,9 @@ class MarketIntelligence:
             return SynthesisFailure(f"Threat synthesis unavailable: {self.ai_client.missing_key_message()}")
 
         threat_level = osint_data.get("threat_level", "Unknown")
+        if threat_level == "Unknown":
+            # Asking the model to assess no data would only invite invention.
+            return SynthesisFailure("No OSINT source returned data, so the threat level cannot be assessed.")
         threat_score = osint_data.get("threat_score", 0)
         signals = osint_data.get("signals", [])
 
