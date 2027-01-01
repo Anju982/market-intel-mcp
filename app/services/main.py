@@ -28,8 +28,8 @@ load_dotenv()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Run the Telegram bot alongside the API for the life of the process."""
+async def telegram_bot():
+    """Run the Telegram bot, if one is configured."""
     logger.info("Initializing Telegram Bot...")
     tg_app = build_application()
 
@@ -46,6 +46,13 @@ async def lifespan(app: FastAPI):
     logger.info("Shutting down Application...")
     await stop_bot(tg_app, watchdog_task)
     logger.info("Shutdown complete.")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Run the MCP server and the Telegram bot alongside the API."""
+    async with mcp.mcp_session(app), telegram_bot():
+        yield
 
 
 def create_app() -> FastAPI:
@@ -68,6 +75,7 @@ def create_app() -> FastAPI:
     application.include_router(market.router)
     application.include_router(ai.router)
     application.include_router(mcp.router)
+    application.add_route("/mcp", mcp.McpEndpoint(), methods=["POST"])
     application.include_router(health.router)
 
     return application

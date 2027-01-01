@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The MCP server now runs on the official Python SDK, serving protocol
+  `2026-07-28` as well as handshake-era clients. JSON-RPC batches are no longer
+  accepted.
+
+### Security
+
+- `POST /mcp` rejects foreign `Origin` headers, and without a token rejects
+  unknown `Host` headers, closing a DNS rebinding hole. Set `MCP_ALLOWED_HOSTS`
+  or `HERMES_MCP_TOKEN` to connect by LAN address.
+
 ### Fixed
 
 - Company names such as "shopify" or "airbus" were treated as ticker symbols;

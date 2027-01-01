@@ -30,8 +30,8 @@ app/
 ├── config/       SYMBOL_MAP, CATEGORIES, WS_EXCLUDED_SYMBOLS
 ├── core/         Market data, analysis, AI providers, osint/ monitors
 ├── internal/     In-process stores: prices, news, OSINT signals
-├── mcp/          tools.py = definitions, protocol.py = JSON-RPC,
-│                 server.py = stdio transport
+├── mcp/          tools.py = definitions, protocol.py = SDK server object,
+│                 validation.py = argument checks, server.py = stdio
 └── services/     main.py: create_app() and the lifespan, nothing else
 ```
 

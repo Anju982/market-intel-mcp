@@ -74,6 +74,7 @@ One of these is needed for `/intel`, `/analyze`, `/vision`, `/chat`,
 | `ALLOWED_ORIGINS` | *(unset)* | Comma-separated CORS origins. **Unset yields `[""]`, which blocks every browser origin.** Set it explicitly if a frontend needs access. Avoid `*`, since `allow_credentials=True` is on. |
 | `BACKEND_URL` | `http://localhost:8000` | Reserved. Declared for an external consumer; no code reads it. |
 | `HERMES_MCP_TOKEN` | *(unset)* | Bearer token for `POST /mcp`. **When unset the auth check is skipped entirely and the MCP endpoint is open.** Set it before exposing port 8000 beyond localhost. |
+| `MCP_ALLOWED_HOSTS` | *(unset)* | Comma-separated extra host names or IPs for `POST /mcp`, beyond `localhost`, `127.0.0.1`, `::1` and `market-tracker`. The `Host` check is skipped when `HERMES_MCP_TOKEN` is set; the `Origin` check always applies. |
 
 ## OSINT monitor
 

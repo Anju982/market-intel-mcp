@@ -96,7 +96,7 @@ app/
 ├── config/       Symbol maps and categories
 ├── core/         Market data, analysis, AI providers, osint/ monitors
 ├── internal/     In-process stores for prices, news and OSINT signals
-├── mcp/          Tool definitions, JSON-RPC protocol, stdio server
+├── mcp/          Tool definitions, SDK server, stdio transport
 └── services/     main.py: create_app() and the lifespan
 docs/             Guides, integrations, configuration, design history
 hermes/           Hermes Agent skill and config template
