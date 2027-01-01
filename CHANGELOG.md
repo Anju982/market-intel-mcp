@@ -18,6 +18,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - MCP tool arguments were not validated: `analyze: "false"` still ran the
   vision model, and unknown ranges or indicators were silently ignored.
 - Chart rendering blocked the API and the Telegram bot for several seconds.
+- Aliases such as "wheat", "copper", "cocoa" or "nikkei" resolved to missing or
+  unrelated Yahoo symbols.
+- `/intel`, `/chat` and the HTTP API briefed the AI without a current price, and
+  the API cached provider errors for six hours.
+- An OSINT outage was reported as a `Green` threat level; it is now `Unknown`.
+- `/analyze` always failed with `Error: 'price'`.
 
 ### Added
 

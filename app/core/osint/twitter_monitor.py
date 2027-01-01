@@ -24,6 +24,8 @@ class TwitterMonitor:
         self.client = Client("en-US")
         self.cookies = cookies or os.getenv("TWITTER_SESSION_COOKIES")
         self.last_run = None
+        self.searches = 0
+        self.failed_searches = 0
 
         if self.cookies:
             try:
@@ -42,12 +44,21 @@ class TwitterMonitor:
         logger.info(f"TwitterMonitor: Searching for '{query}' (delaying {delay:.1f}s)...")
         await asyncio.sleep(delay)
 
+        self.searches += 1
         try:
             tweets = await self.client.search_tweet(query, product="Latest")
             return tweets[:count]
         except Exception as e:
             logger.error(f"TwitterMonitor: Search failed for '{query}': {e}")
+            self.failed_searches += 1
             return []
+
+    @property
+    def status(self) -> str:
+        """State since the counters were reset: "ok" means some search got an answer."""
+        if not self.cookies:
+            return "not_configured"
+        return "ok" if self.searches > self.failed_searches else "failed"
 
     async def get_keyword_velocity(self, keyword: str) -> float:
         """

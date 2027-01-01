@@ -26,7 +26,8 @@ from app.api.deps import (
 from app.config.config import CATEGORIES
 from app.core import technical
 from app.core.historical import get_historical_prices
-from app.core.intelligence import get_intelligence_engine
+from app.core.intelligence import SynthesisFailure, get_intelligence_engine
+from app.core.quotes import get_quote_metrics
 from app.core.vision_agent import get_vision_agent
 
 logger = logging.getLogger(__name__)
@@ -118,7 +119,7 @@ async def get_historical(symbol: str, range: str = "1Y"):
 async def chat_analyst(request: ChatRequest):
     """Interactive chat with the market analyst."""
     actual_symbol = friendly_name(request.symbol)
-    current_metrics = price_store.get_symbol(actual_symbol) or {}
+    current_metrics = await get_quote_metrics(technical_key(actual_symbol))
 
     engine = get_intelligence_engine()
     if not engine.is_configured():
@@ -154,7 +155,7 @@ async def get_intelligence(symbol: str):
         if now - ts < INTEL_CACHE_TTL:
             return {"symbol": symbol, "analysis": cached_intel, "cached": True}
 
-    current_metrics = price_store.get_symbol(actual_symbol) or {}
+    current_metrics = await get_quote_metrics(technical_key(actual_symbol))
 
     historical_data = []
     try:
@@ -181,7 +182,9 @@ async def get_intelligence(symbol: str):
         analysis = await engine.synthesize_market_view(
             actual_symbol, category_for(actual_symbol), current_metrics, historical_data
         )
-        intelligence_cache[actual_symbol] = (now, analysis)
+        # A provider error must not be served back for the next six hours.
+        if not isinstance(analysis, SynthesisFailure):
+            intelligence_cache[actual_symbol] = (now, analysis)
         return {"symbol": symbol, "analysis": analysis, "cached": False}
     except Exception as e:
         logger.error(f"Intelligence synthesis failed: {e}")
@@ -245,7 +248,7 @@ async def hydrate_asset(symbol: str, range: str = "1Y"):
         # C. Intelligence and vision layers, concurrently
         vision_agent = get_vision_agent()
         intel_engine = get_intelligence_engine()
-        current_metrics = price_store.get_symbol(friendly_symbol) or {}
+        current_metrics = await get_quote_metrics(actual_symbol)
 
         intel_res, vision_results = await asyncio.gather(
             intel_engine.synthesize_market_view(

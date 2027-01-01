@@ -27,6 +27,13 @@ class GlobalMonitor:
         self.gdelt_base_url = "https://api.gdeltproject.org/api/v2/summary/summary"
         self.acled_base_url = "https://api.acleddata.com/acled/read"
         self._session: aiohttp.ClientSession | None = None
+        # Source name -> "ok", "failed" or "not_configured", for the last fetches.
+        self.status: dict[str, str] = {}
+
+    def _record(self, source: str, state: str) -> None:
+        # One successful request is enough to count the source as available.
+        if self.status.get(source) != "ok":
+            self.status[source] = state
 
     async def get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -69,9 +76,11 @@ class GlobalMonitor:
                         "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),
                     }
                 )
+            self._record("gdelt", "ok")
             return signals
         except Exception as e:
             logger.error(f"GDELT Doc API error: {e}")
+            self._record("gdelt", "failed")
             return []
 
     async def fetch_acled_signals(self, region: str = "Middle East", days_back: int = 1) -> list[dict]:
@@ -82,6 +91,7 @@ class GlobalMonitor:
         email = os.getenv("ACLED_EMAIL")
         if not api_key or not email:
             logger.warning("ACLED credentials missing. Skipping signal fetch.")
+            self._record("acled", "not_configured")
             return []
 
         from datetime import date
@@ -124,9 +134,11 @@ class GlobalMonitor:
                         "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),
                     }
                 )
+            self._record("acled", "ok")
             return signals
         except Exception as e:
             logger.error(f"ACLED signal fetch error: {e}")
+            self._record("acled", "failed")
             return []
 
     async def fetch_gdelt_alerts(
