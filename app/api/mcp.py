@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
-from mcp.server.transport_security import TransportSecuritySettings
+from mcp.server.transport_security import TransportSecurityMiddleware, TransportSecuritySettings
 from starlette.types import Receive, Scope, Send
 
 from app import __version__
@@ -48,19 +48,20 @@ def verify_mcp_auth(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing MCP bearer token")
 
 
-def transport_security() -> TransportSecuritySettings:
+def transport_security(request_host: str | None) -> TransportSecuritySettings:
     """Host and Origin checks that stop a web page reaching the server by DNS rebinding.
 
-    Origin is always checked. Host is only checked while no token is set: a
-    rebinding page cannot know the token, and LAN clients keep working.
+    With a token set, the caller has already proved it knows it, which a
+    rebinding page cannot, so the request's own Host is accepted and LAN
+    clients keep working. Origin is always checked against the known names.
     """
     extra = (host.strip() for host in os.getenv("MCP_ALLOWED_HOSTS", "").split(","))
     hosts = [*DEFAULT_ALLOWED_HOSTS, *filter(None, extra)]
     patterns = [pattern for host in hosts for pattern in (host, f"{host}:*")]
+    own_host = [request_host] if request_host and _expected_token() else []
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        validate_host=not _expected_token(),
-        allowed_hosts=patterns,
+        allowed_hosts=patterns + own_host,
         allowed_origins=[f"{scheme}://{pattern}" for scheme in ("http", "https") for pattern in patterns],
     )
 
@@ -76,7 +77,9 @@ async def mcp_session(app: FastAPI):
         # The tools keep no per-client state, so there are no sessions to hold.
         stateless=True,
         json_response=True,
-        security_settings=transport_security(),
+        # McpEndpoint checks Host and Origin itself: the allowed hosts depend on the
+        # request, and the SDK settings that could express that differ between releases.
+        security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     async with manager.run():
         app.state.mcp_manager = manager
@@ -90,7 +93,12 @@ class McpEndpoint:
     """ASGI endpoint for POST /mcp. A class, so Starlette passes it the raw request."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        verify_mcp_auth(Request(scope))
+        request = Request(scope)
+        verify_mcp_auth(request)
+        checker = TransportSecurityMiddleware(transport_security(request.headers.get("host")))
+        if rejection := await checker.validate_request(request):
+            await rejection(scope, receive, send)
+            return
         manager = getattr(scope["app"].state, "mcp_manager", None)
         if manager is None:
             raise HTTPException(status_code=503, detail="MCP server is not running")
