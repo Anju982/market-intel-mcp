@@ -16,6 +16,7 @@ from app.core.historical import get_historical_prices
 from app.core.intelligence import SynthesisFailure, get_intelligence_engine
 from app.core.ticker_resolver import get_ticker_resolver
 from app.core.vision_agent import get_vision_agent
+from app.mcp.validation import validate_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,13 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Optional asset name or ticker"},
-                "limit": {"type": "integer", "description": "Max articles to return (default 10)", "default": 10},
+                "limit": {
+                    "type": "integer",
+                    "description": "Max articles to return (default 10)",
+                    "default": 10,
+                    "minimum": 1,
+                    "maximum": 50,
+                },
             },
         },
     },
@@ -138,7 +145,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 },
                 "indicators": {
                     "type": "array",
-                    "items": {"type": "string"},
+                    "items": {"type": "string", "enum": ["SMA 20", "SMA 50", "EMA 20", "Bollinger Bands", "RSI 14"]},
                     "description": "Technical overlays to plot (default: SMA 20, Bollinger Bands, RSI 14)",
                 },
             },
@@ -156,7 +163,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                     "enum": ["gainers", "losers", "most_actives"],
                     "default": "gainers",
                 },
-                "limit": {"type": "integer", "default": 10},
+                "limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50},
             },
         },
     },
@@ -197,9 +204,12 @@ async def call_mcp_tool(
     price_store: Any = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Execute a Market Tracker MCP tool and return (content_blocks, is_error)."""
-    args = arguments or {}
-
     try:
+        schema = next((tool["inputSchema"] for tool in MCP_TOOLS if tool["name"] == name), None)
+        if schema is None:
+            return [{"type": "text", "text": f"Unknown MCP tool: {name}"}], True
+        args = validate_arguments(schema, arguments)
+
         if name == "resolve_ticker":
             res = await _resolve_or_raise(args.get("query", ""))
             return _json_result(res), False
@@ -479,7 +489,7 @@ async def call_mcp_tool(
         if name == "get_ai_provider_status":
             return _json_result(get_ai_client().get_status()), False
 
-        return [{"type": "text", "text": f"Unknown MCP tool: {name}"}], True
+        raise RuntimeError("Tool is listed but has no handler.")
 
     except Exception as e:
         logger.error(f"MCP tool '{name}' failed: {e}")

@@ -34,6 +34,7 @@ Use the `market-tracker` MCP server whenever the user asks about financial marke
    - Inspect global OSINT signals (GDELT conflict events, ACLED fatalities, X/Twitter velocity) and the composite threat level (`GREEN`, `YELLOW`, `RED`, `BLACK`) and score (`0-100`).
 
 8. **`generate_chart_and_vision(query, range="3M", analyze=True, indicators=None)`**
+   - `range` is `1M`, `3M`, `6M` or `1Y`. `indicators` can be `SMA 20`, `SMA 50`, `EMA 20`, `Bollinger Bands` and `RSI 14`.
    - Render a candlestick technical chart PNG and optionally run multimodal Vision AI analysis for support/resistance levels and recommendation.
 
 9. **`get_top_movers(screener_type="gainers", limit=10)`**

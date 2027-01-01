@@ -15,6 +15,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A sentiment API outage produced a neutral `0.0` consensus score instead of
   none.
 - `get_market_intelligence` wrote its briefing without a current price.
+- MCP tool arguments were not validated: `analyze: "false"` still ran the
+  vision model, and unknown ranges or indicators were silently ignored.
+- Chart rendering blocked the API and the Telegram bot for several seconds.
 
 ### Added
 
