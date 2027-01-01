@@ -19,3 +19,12 @@ mcp_servers:
   #     - "app.mcp.server"
   #   env:
   #     PYTHONPATH: "/path/to/market-tracker-telegrambot"
+
+  # FinSense financial-news sentiment (public Gradio Space, streamable HTTP).
+  # Tools: analyze_sentiment, analyze_headlines, model_status. No auth needed;
+  # if the Space ever returns 401, uncomment the headers and export HF_TOKEN.
+  finsense:
+    url: "https://ironside989-finsense-financial-sentiment-mcp.hf.space/gradio_api/mcp/"
+    # headers:
+    #   Authorization: "Bearer ${HF_TOKEN}"
+    timeout: 90
