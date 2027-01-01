@@ -24,6 +24,16 @@ def isolated_ticker_cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def stub_finsense_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the sentiment fallback from calling the live FinSense Space."""
+
+    async def unavailable(_headlines: list[str]) -> dict:
+        return {"ok": False, "error": "stubbed"}
+
+    monkeypatch.setattr("app.core.synergy_provider.analyze_headlines", unavailable)
+
+
+@pytest.fixture(autouse=True)
 def stub_api_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     """Provide placeholder credentials so code paths that merely check for a
     token behave consistently, whether or not the developer has a real .env."""

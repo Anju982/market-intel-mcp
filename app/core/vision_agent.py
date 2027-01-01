@@ -19,6 +19,12 @@ logger = logging.getLogger(__name__)
 # event loop without running several browsers at once on a 1 GB host.
 _RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chart-render")
 
+
+def _remove_file(path: str) -> None:
+    if os.path.exists(path):
+        os.remove(path)
+
+
 VISION_PROMPT = """
 You are a Senior Technical Analyst with an expert understanding of market structure, volume-price analysis, and moving average dynamics.
 You are given a Candlestick chart with technical overlays (such as SMA, EMA, and Bollinger Bands) and an RSI indicator.
@@ -97,10 +103,16 @@ class VisionAgent:
         os.close(fd)
 
         # write_image blocks for seconds, which would stall the API and the bot.
+        render = asyncio.get_running_loop().run_in_executor(_RENDER_EXECUTOR, fig.write_image, path)
         try:
-            await asyncio.get_running_loop().run_in_executor(_RENDER_EXECUTOR, fig.write_image, path)
-        except Exception:
-            os.remove(path)
+            # Shielded: cancelling the caller cannot interrupt the render thread.
+            await asyncio.shield(render)
+        except BaseException:
+            if render.done():
+                _remove_file(path)
+            else:
+                # Still writing, so delete the file once it has finished.
+                render.add_done_callback(lambda _: _remove_file(path))
             raise
 
         return path
