@@ -25,9 +25,9 @@ classifiers = [
 dynamic = ["dependencies", "optional-dependencies"]
 
 [project.urls]
-Homepage = "https://github.com/Anju982/market-tracker-telegrambot"
-Repository = "https://github.com/Anju982/market-tracker-telegrambot"
-Issues = "https://github.com/Anju982/market-tracker-telegrambot/issues"
+Homepage = "https://github.com/Anju982/market-intel-mcp"
+Repository = "https://github.com/Anju982/market-intel-mcp"
+Issues = "https://github.com/Anju982/market-intel-mcp/issues"
 
 [project.scripts]
 market-tracker-mcp = "app.mcp.server:main"

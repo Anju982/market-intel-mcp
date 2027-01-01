@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please do not open a public issue for security problems. Report them through
-GitHub's [private vulnerability reporting](https://github.com/Anju982/market-tracker-telegrambot/security/advisories/new),
+GitHub's [private vulnerability reporting](https://github.com/Anju982/market-intel-mcp/security/advisories/new),
 or email anjana@lynearwealth.com.
 
 Include what you did, what happened, and the impact you believe it has.
