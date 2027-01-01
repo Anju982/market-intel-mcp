@@ -338,6 +338,20 @@ KNOWN_CRYPTO_SYMS = {
 }
 
 
+# ISO codes that make a six-letter string a currency pair rather than a name
+# ("EURUSD" is a pair, "AIRBUS" is not).
+_CURRENCY_CODE_LIST = (
+    "AED ARS AUD BRL CAD CHF CLP CNH CNY COP CZK DKK EGP EUR GBP HKD HUF IDR ILS INR "
+    "JPY KRW KWD LKR MXN MYR NGN NOK NZD PHP PKR PLN QAR RON RUB SAR SEK SGD THB TRY "
+    "TWD USD VND ZAR"
+)
+CURRENCY_CODES = frozenset(_CURRENCY_CODE_LIST.split())
+
+
+def _is_currency_pair(symbol: str) -> bool:
+    return len(symbol) == 6 and symbol[:3] in CURRENCY_CODES and symbol[3:] in CURRENCY_CODES
+
+
 def _derive_tickers(symbol: str, category: str | None = None) -> dict:
     """Programmatically constructs yf/fh from a symbol."""
     upper_sym = symbol.upper()
@@ -351,7 +365,7 @@ def _derive_tickers(symbol: str, category: str | None = None) -> dict:
         return {"display": f"{upper_sym}USD", "yf": f"{upper_sym}-USD", "fh": f"BINANCE:{upper_sym}USDT"}
 
     # 3. Forex Detection
-    if category == "forex" or (len(upper_sym) == 6 and upper_sym.isalpha()):
+    if category == "forex" or _is_currency_pair(upper_sym):
         # Basic pair derivation: EURUSD -> OANDA:EUR_USD
         if len(upper_sym) == 6:
             cur1 = upper_sym[:3]
@@ -474,17 +488,32 @@ class TickerResolver:
             self._store_result(normalized, l1_cached)
             return l1_cached
 
-        # 4. Dynamic symbol shortcut — must run before the fuzzy vector search.
-        # Explicit, exchange-qualified tickers (e.g. "COMB.N0000", "JKH.N0000")
-        # are unambiguous literal symbols; running the fuzzy semantic search
-        # first lets it mismatch them against an unrelated cached ticker whose
-        # embedding happens to be close (e.g. matching US "COMB" instead of
-        # Colombo Stock Exchange "COMB.N0000").
-        if re.match(r"^[A-Z0-9.\-]{1,10}$", upper_norm):
+        # 4. Literal symbols — must run before the fuzzy vector search.
+        # Exchange-qualified tickers (e.g. "COMB.N0000", "JKH.N0000"), known
+        # crypto symbols and currency pairs are unambiguous; running the fuzzy
+        # semantic search first lets it mismatch them against an unrelated
+        # cached ticker whose embedding happens to be close (e.g. matching US
+        # "COMB" instead of Colombo Stock Exchange "COMB.N0000").
+        ticker_shaped = re.match(r"^[A-Z0-9.\-]{1,10}$", upper_norm)
+        if ticker_shaped and (
+            "." in upper_norm or "-" in upper_norm or upper_norm in KNOWN_CRYPTO_SYMS or _is_currency_pair(upper_norm)
+        ):
             result = self._build_response_from_key(upper_norm, "medium", "dynamic_symbol")
             self._store_result(normalized, result)
             loop.run_in_executor(None, self.cache.store, user_input, result)
             return result
+
+        # A single bare word may be a ticker ("AAPL") or a company name
+        # ("shopify"), so ask Yahoo which it is.
+        if ticker_shaped:
+            typed_as_ticker = user_input.strip().isupper() and len(upper_norm) <= 5
+            search_result = await self._resolve_via_search(normalized, typed_as_ticker=typed_as_ticker)
+            if search_result:
+                self._store_result(normalized, search_result)
+                return search_result
+            # Nothing found, or the search failed: take the word literally,
+            # but do not cache a guess that a later search could correct.
+            return self._build_response_from_key(upper_norm, "low", "dynamic_symbol")
 
         # 5. Vector cache search
         try:
@@ -515,36 +544,50 @@ class TickerResolver:
         self._store_result(normalized, failed_response)
         return failed_response
 
-    async def _resolve_via_search(self, query: str) -> dict[str, Any] | None:
+    async def _resolve_via_search(self, query: str, typed_as_ticker: bool = False) -> dict[str, Any] | None:
         """
         Uses yfinance.Search to dynamically discover tickers for brand names or names.
         Sitting between static aliases and LLM fallback.
+
+        An exact symbol match wins over Yahoo's ranking. With typed_as_ticker
+        set (short, all capitals), anything but an exact match returns None so
+        the input is never swapped for a different instrument.
         """
         try:
             loop = asyncio.get_running_loop()
             # yfinance.Search is a blocking network call, run in executor
-            search = await loop.run_in_executor(None, lambda: yf.Search(query, max_results=3))
+            search = await loop.run_in_executor(None, lambda: yf.Search(query, max_results=8))
 
-            if search.quotes:
-                # We pick the first result but attempt to categorize it
-                best = search.quotes[0]
-                symbol = best.get("symbol")
-                if not symbol:
-                    return None
+            quotes = [q for q in search.quotes or [] if q.get("symbol")]
+            exact = next((q for q in quotes if q["symbol"].upper() == query.upper()), None)
+            best = exact or (None if typed_as_ticker or not quotes else quotes[0])
+            if not best:
+                return None
 
-                type_disp = best.get("typeDisp", "").lower()
-                category = None
-                if "crypto" in type_disp:
-                    category = "crypto"
-                elif "index" in type_disp:
-                    category = "index"
-                elif "currency" in type_disp:
-                    category = "forex"
-
-                return self._build_response_from_key(symbol.upper(), "medium", "dynamic_search", category=category)
+            return self._build_response_from_quote(best)
         except Exception as e:
             logger.warning(f"Dynamic search discovery failed for '{query}': {e}")
         return None
+
+    def _build_response_from_quote(self, quote: dict[str, Any]) -> dict[str, Any]:
+        """Build a resolution from a Yahoo search hit, keeping Yahoo's own symbol."""
+        symbol = quote["symbol"].upper()
+        type_disp = quote.get("typeDisp", "").lower()
+        key, category = symbol, None
+        if "crypto" in type_disp:
+            # "BTC-USD" -> "BTC"; deriving from the full symbol would double the suffix.
+            if symbol.endswith("-USD"):
+                key, category = symbol.removesuffix("-USD"), "crypto"
+        elif "index" in type_disp:
+            key, category = symbol.lstrip("^"), "index"
+        elif "currency" in type_disp:
+            pair = symbol.removesuffix("=X")
+            if _is_currency_pair(pair):
+                key, category = pair, "forex"
+
+        result = self._build_response_from_key(key, "medium", "dynamic_search", category=category)
+        result["yf"] = symbol
+        return result
 
     def _build_response_from_key(
         self, key: str, confidence: str, matched_via: str, category: str | None = None

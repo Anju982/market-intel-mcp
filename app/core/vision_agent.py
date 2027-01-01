@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -13,6 +14,10 @@ from app.core.intelligence import get_intelligence_engine
 from app.core.technical import add_indicators_to_fig, calculate_indicators
 
 logger = logging.getLogger(__name__)
+
+# Kaleido starts a headless Chrome to render. A single worker keeps that off the
+# event loop without running several browsers at once on a 1 GB host.
+_RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chart-render")
 
 VISION_PROMPT = """
 You are a Senior Technical Analyst with an expert understanding of market structure, volume-price analysis, and moving average dynamics.
@@ -91,8 +96,12 @@ class VisionAgent:
         fd, path = tempfile.mkstemp(suffix=".png")
         os.close(fd)
 
-        # Save to PNG using kaleido (requires running in executor if synchronous, but write_image is relatively fast)
-        fig.write_image(path)
+        # write_image blocks for seconds, which would stall the API and the bot.
+        try:
+            await asyncio.get_running_loop().run_in_executor(_RENDER_EXECUTOR, fig.write_image, path)
+        except Exception:
+            os.remove(path)
+            raise
 
         return path
 

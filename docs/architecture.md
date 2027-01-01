@@ -53,8 +53,8 @@ not — see [configuration](configuration.md).
   "/price natural gas"
         │
         ▼
-  TickerResolver.resolve()      alias → table → vector cache → regex →
-        │                       yfinance.Search → LLM fallback
+  TickerResolver.resolve()      alias → table → literal symbol →
+        │                       yfinance.Search → vector cache → LLM fallback
         ▼
   yfinance / Finnhub            live quote
         │

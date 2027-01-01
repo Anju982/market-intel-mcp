@@ -484,11 +484,11 @@ async def mood_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     news_store = context.application.bot_data.get("news_store")
     data = await provider.get_synergy_data(yahoo_ticker, news_store=news_store)
 
-    news_scalar = data.get("consensus_score", 0.0)
+    news_scalar = data.get("consensus_score")
     tech = data.get("technical", {})
     tech_scalar = 1.0 if tech.get("bullish") else -1.0 if tech.get("price") else 0.0
 
-    mood_score = (news_scalar * 0.6) + (tech_scalar * 0.4)
+    mood_score = ((news_scalar or 0.0) * 0.6) + (tech_scalar * 0.4)
     mood_label = "Bullish" if mood_score > 0.3 else "Bearish" if mood_score < -0.3 else "Neutral"
     mood_emoji = "🚀" if mood_score > 0.3 else "📉" if mood_score < -0.3 else "⚖️"
 
@@ -505,6 +505,8 @@ async def mood_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"• Verdict: <b>{mood_label}</b> (<code>{mood_score:.2f}</code>)\n"
         f"• Top Signal: <i>{html.escape(top_signal)}</i>\n"
     )
+    if news_scalar is None:
+        msg += "• <i>News sentiment unavailable; based on technicals only.</i>\n"
     await update.effective_message.reply_html(msg, disable_web_page_preview=True)
 
 
@@ -543,13 +545,15 @@ async def sentiment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         provider = get_synergy_provider()
         news_store = context.application.bot_data.get("news_store")
         data = await provider.get_synergy_data(yahoo_ticker, news_store=news_store)
-        news_scalar = data.get("consensus_score", 0.0)
-
-        news_label = "Bullish" if news_scalar > 0.3 else "Bearish" if news_scalar < -0.3 else "Neutral"
-        news_emoji = "🟢" if news_scalar > 0.3 else "🔴" if news_scalar < -0.3 else "⚖️"
+        news_scalar = data.get("consensus_score")
 
         msg += "\n<b>📰 ═══ NEWS SENTIMENT ═══</b>\n"
-        msg += f"{news_emoji} {news_label} (Score: <code>{news_scalar:.2f}</code>)\n"
+        if news_scalar is None:
+            msg += "Unavailable\n"
+        else:
+            news_label = "Bullish" if news_scalar > 0.3 else "Bearish" if news_scalar < -0.3 else "Neutral"
+            news_emoji = "🟢" if news_scalar > 0.3 else "🔴" if news_scalar < -0.3 else "⚖️"
+            msg += f"{news_emoji} {news_label} (Score: <code>{news_scalar:.2f}</code>)\n"
 
         await update.effective_message.reply_html(msg)
     except Exception as e:
@@ -577,11 +581,14 @@ async def intel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         provider = get_synergy_provider()
         news_store = context.application.bot_data.get("news_store")
         synergy_data = await provider.get_synergy_data(yahoo_ticker, news_store=news_store)
-        news_scalar = synergy_data.get("consensus_score", 0.0)
+        news_scalar = synergy_data.get("consensus_score")
 
-        news_emoji = "🟢" if news_scalar > 0.3 else "🔴" if news_scalar < -0.3 else "⚖️"
         header = f"<b>═══ MARKET INTELLIGENCE: {actual_symbol} ═══</b>\n"
-        header += f"Consensus Web Sentiment: {news_emoji} (<code>{news_scalar:.2f}</code>)\n"
+        if news_scalar is None:
+            header += "Consensus Web Sentiment: unavailable\n"
+        else:
+            news_emoji = "🟢" if news_scalar > 0.3 else "🔴" if news_scalar < -0.3 else "⚖️"
+            header += f"Consensus Web Sentiment: {news_emoji} (<code>{news_scalar:.2f}</code>)\n"
 
         engine = get_intelligence_engine()
         price_store = context.application.bot_data.get("price_store")

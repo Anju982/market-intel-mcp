@@ -129,6 +129,7 @@ class SynergyDataProvider:
 
         enriched_articles = []
         scalars = []
+        sentiment_failures = 0
         for i, a in enumerate(valid_articles):
             title = get_article_title(a) or "No title"
             url = a.get("url") or a.get("link") or a.get("content", {}).get("canonicalUrl", {}).get("url") or "#"
@@ -141,8 +142,13 @@ class SynergyDataProvider:
 
             item = {"title": title, "url": url, "publisher": pub, "enriched": False}
 
-            if i < 3 and not isinstance(sentiments[i], Exception):
-                s = sentiments[i]
+            s = sentiments[i] if i < len(sentiments) else None
+            # NLPService reports a failed call as label "error". Counting that
+            # as 0.0 would pass an outage off as neutral sentiment.
+            failed = isinstance(s, Exception) or (isinstance(s, dict) and s.get("label") == "error")
+            if failed:
+                sentiment_failures += 1
+            elif s is not None:
                 c = categories[i]
 
                 item["sentiment"] = s
@@ -172,6 +178,8 @@ class SynergyDataProvider:
             "technical": tech_data,
             "timestamp": now,
         }
+        if sentiment_failures:
+            result["warning"] = f"Sentiment scoring failed for {sentiment_failures} of {len(sentiments)} headlines."
 
         # 6. Update Cache
         if len(self.cache) >= self.max_cache_size:

@@ -42,12 +42,14 @@ async def test_dynamic_symbol_shortcut():
         ("2222.SR", "2222.SR", "2222.SR"),
     ]
 
-    for user_input, expected_key, expected_yf in test_cases:
-        result = await resolver.resolve(user_input)
-        assert result["key"] == expected_key
-        assert result["yf"] == expected_yf
-        # Dynamic symbol check - can be vector_cache or alias depending on seed data
-        assert result["matched_via"] in ["vector_cache", "alias", "dynamic_symbol"]
+    with patch("app.core.ticker_resolver.yf.Search") as search:
+        search.return_value.quotes = [{"symbol": "TSM", "typeDisp": "Equity"}]
+        for user_input, expected_key, expected_yf in test_cases:
+            result = await resolver.resolve(user_input)
+            assert result["key"] == expected_key
+            assert result["yf"] == expected_yf
+            # Can be vector_cache or alias depending on seed data
+            assert result["matched_via"] in ["vector_cache", "alias", "dynamic_symbol", "dynamic_search"]
 
 
 @pytest.mark.integration
