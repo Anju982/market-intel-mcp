@@ -1,46 +1,22 @@
+"""stdio transport: `python -m app.mcp.server`."""
+
 import asyncio
-import json
 import logging
 import os
 import sys
-from typing import Any, TextIO
 
 from dotenv import load_dotenv
+from mcp.server.stdio import stdio_server
 
 from app.internal.news_store import NewsStore
 from app.internal.prices_store import PricesStore
-from app.mcp.protocol import handle_mcp_message
-
-logger = logging.getLogger(__name__)
+from app.mcp.protocol import build_server
 
 
-async def run_stdio_loop(
-    stdin: TextIO = sys.stdin,
-    stdout: TextIO = sys.stdout,
-    news_store: Any = None,
-    price_store: Any = None,
-) -> None:
-    """Read newline-delimited JSON-RPC 2.0 MCP frames from stdin and write responses to stdout."""
-    while True:
-        line = await asyncio.to_thread(stdin.readline)
-        if not line:
-            break
-        raw = line.strip()
-        if not raw:
-            continue
-
-        try:
-            msg = json.loads(raw)
-        except json.JSONDecodeError as e:
-            err = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {e}"}}
-            stdout.write(json.dumps(err) + "\n")
-            stdout.flush()
-            continue
-
-        response = await handle_mcp_message(msg, news_store=news_store, price_store=price_store)
-        if response is not None:
-            stdout.write(json.dumps(response, default=str) + "\n")
-            stdout.flush()
+async def serve() -> None:
+    server = build_server(news_store=NewsStore(api_token=os.getenv("FinHubAPI") or ""), price_store=PricesStore())
+    async with stdio_server() as (read_stream, write_stream):
+        await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
 def main() -> None:
@@ -53,12 +29,7 @@ def main() -> None:
     # httpx logs full request URLs at INFO, which can include credentials.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     load_dotenv()
-
-    finhub_key = os.getenv("FinHubAPI") or ""
-    news_store = NewsStore(api_token=finhub_key)
-    price_store = PricesStore()
-
-    asyncio.run(run_stdio_loop(news_store=news_store, price_store=price_store))
+    asyncio.run(serve())
 
 
 if __name__ == "__main__":

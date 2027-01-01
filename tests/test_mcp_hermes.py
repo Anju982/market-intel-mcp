@@ -1,52 +1,62 @@
-import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
+from mcp import Client, MCPError, StdioServerParameters
 
-from app.mcp.protocol import handle_mcp_message
-from app.mcp.server import run_stdio_loop
-from app.mcp.tools import MCP_TOOLS
-from app.services.main import app
+from app.mcp import MCP_TOOLS, SERVER_NAME, build_server
+from app.services.main import create_app
+
+PROTOCOL_VERSIONS = {"auto": "2026-07-28", "legacy": "2025-11-25"}
+MODERN = "2026-07-28"
+
+
+async def _call(name, arguments):
+    async with Client(build_server()) as client:
+        return await client.call_tool(name, arguments)
+
+
+def _rpc(method, **params):
+    return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+
+
+def _initialize():
+    return _rpc(
+        "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "test", "version": "1"}
+    )
+
+
+# What a handshake-era client sends on every request.
+HEADERS = {"Accept": "application/json, text/event-stream"}
 
 
 class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self._env_backup = dict(os.environ)
+        os.environ.pop("HERMES_MCP_TOKEN", None)
+        os.environ.pop("MCP_ALLOWED_HOSTS", None)
 
     def tearDown(self):
         os.environ.clear()
         os.environ.update(self._env_backup)
 
-    async def test_mcp_initialize_ping_and_tools_list(self):
-        init_res = await handle_mcp_message(
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {"protocolVersion": "2025-03-26"},
-            }
-        )
-        self.assertEqual(init_res["id"], 1)
-        self.assertEqual(init_res["result"]["protocolVersion"], "2025-03-26")
-        self.assertEqual(init_res["result"]["serverInfo"]["name"], "market-tracker-mcp")
-        self.assertIn("tools", init_res["result"]["capabilities"])
+    async def test_current_and_legacy_clients_can_list_tools(self):
+        for mode, version in PROTOCOL_VERSIONS.items():
+            async with Client(build_server(), mode=mode) as client:
+                self.assertEqual(client.protocol_version, version)
+                self.assertEqual(client.server_info.name, SERVER_NAME)
+                names = [tool.name for tool in (await client.list_tools()).tools]
+            self.assertEqual(names, [tool["name"] for tool in MCP_TOOLS])
 
-        notif_res = await handle_mcp_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        self.assertIsNone(notif_res)
-
-        ping_res = await handle_mcp_message({"jsonrpc": "2.0", "id": 2, "method": "ping"})
-        self.assertEqual(ping_res["result"], {})
-
-        list_res = await handle_mcp_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
-        tool_names = [t["name"] for t in list_res["result"]["tools"]]
-        self.assertEqual(len(tool_names), len(MCP_TOOLS))
-        self.assertIn("get_market_price", tool_names)
-        self.assertIn("get_osint_threat_assessment", tool_names)
-        self.assertIn("generate_chart_and_vision", tool_names)
+    async def test_unknown_tool_is_a_protocol_error(self):
+        async with Client(build_server()) as client:
+            with self.assertRaises(MCPError) as raised:
+                await client.call_tool("no_such_tool", {})
+        self.assertEqual(raised.exception.code, -32602)
 
     async def test_mcp_tools_call_price_and_technicals(self):
         fake_resolver = MagicMock()
@@ -68,17 +78,10 @@ class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
                 return_value={"last_price": 2650.5, "previous_close": 2630.0, "currency": "USD"},
             ),
         ):
-            res = await handle_mcp_message(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 10,
-                    "method": "tools/call",
-                    "params": {"name": "get_market_price", "arguments": {"query": "gold"}},
-                }
-            )
+            res = await _call("get_market_price", {"query": "gold"})
 
-        self.assertFalse(res["result"]["isError"])
-        payload = json.loads(res["result"]["content"][0]["text"])
+        self.assertFalse(res.is_error)
+        payload = json.loads(res.content[0].text)
         self.assertEqual(payload["resolution"]["yf"], "GC=F")
         self.assertEqual(payload["quote"]["last_price"], 2650.5)
 
@@ -90,17 +93,10 @@ class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
             patch("app.mcp.tools.get_ticker_resolver", return_value=fake_resolver),
             patch("app.mcp.tools.get_historical_prices", return_value=fake_hist),
         ):
-            tech_res = await handle_mcp_message(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 11,
-                    "method": "tools/call",
-                    "params": {"name": "get_technical_analysis", "arguments": {"query": "gold", "range": "1M"}},
-                }
-            )
+            tech_res = await _call("get_technical_analysis", {"query": "gold", "range": "1M"})
 
-        self.assertFalse(tech_res["result"]["isError"])
-        tech_payload = json.loads(tech_res["result"]["content"][0]["text"])
+        self.assertFalse(tech_res.is_error)
+        tech_payload = json.loads(tech_res.content[0].text)
         self.assertEqual(tech_payload["latest_price"], 124.0)
         self.assertIsNotNone(tech_payload["indicators"]["sma_20"])
         self.assertIsNotNone(tech_payload["indicators"]["rsi_14"])
@@ -132,76 +128,89 @@ class TestMCPHermesSupport(unittest.IsolatedAsyncioTestCase):
             patch("app.mcp.tools.get_vision_agent", return_value=fake_agent),
             patch("app.mcp.tools.get_intelligence_engine", return_value=fake_intel),
         ):
-            res = await handle_mcp_message(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 12,
-                    "method": "tools/call",
-                    "params": {"name": "generate_chart_and_vision", "arguments": {"query": "gold", "analyze": True}},
-                }
-            )
+            res = await _call("generate_chart_and_vision", {"query": "gold", "analyze": True})
 
-        self.assertFalse(res["result"]["isError"])
-        content = res["result"]["content"]
-        self.assertEqual(content[0]["type"], "text")
-        self.assertEqual(content[1]["type"], "image")
-        self.assertEqual(content[1]["mimeType"], "image/png")
-        text_payload = json.loads(content[0]["text"])
+        self.assertFalse(res.is_error)
+        self.assertEqual([block.type for block in res.content], ["text", "image"])
+        self.assertEqual(res.content[1].mime_type, "image/png")
+        text_payload = json.loads(res.content[0].text)
         self.assertEqual(text_payload["vision_analysis"]["direction"], "BULLISH")
         self.assertFalse(os.path.exists(chart_path))
 
-    async def test_mcp_stdio_loop(self):
-        stdin = io.StringIO(
-            "\n".join(
-                [
-                    "{bad json",
-                    json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-                    json.dumps({"jsonrpc": "2.0", "id": 99, "method": "ping"}),
-                    "",
-                ]
-            )
-            + "\n"
-        )
-        stdout = io.StringIO()
-        await run_stdio_loop(stdin=stdin, stdout=stdout)
+    async def test_mcp_stdio_process(self):
+        server = StdioServerParameters(command=sys.executable, args=["-m", "app.mcp.server"])
+        for mode, version in PROTOCOL_VERSIONS.items():
+            async with Client(server, mode=mode) as client:
+                self.assertEqual(client.protocol_version, version)
+                self.assertEqual(len((await client.list_tools()).tools), len(MCP_TOOLS))
 
-        lines = [json.loads(line) for line in stdout.getvalue().strip().splitlines()]
-        self.assertEqual(len(lines), 2)
-        self.assertEqual(lines[0]["error"]["code"], -32700)
-        self.assertEqual(lines[1]["id"], 99)
-        self.assertEqual(lines[1]["result"], {})
 
-    def test_fastapi_http_mcp_endpoints_and_bearer_auth(self):
-        client = TestClient(app)
-
+class TestMCPOverHTTP(unittest.TestCase):
+    def setUp(self):
+        self._env_backup = dict(os.environ)
         os.environ.pop("HERMES_MCP_TOKEN", None)
-        info = client.get("/mcp")
-        self.assertEqual(info.status_code, 200)
-        self.assertEqual(info.json()["tools_count"], len(MCP_TOOLS))
+        os.environ.pop("MCP_ALLOWED_HOSTS", None)
+        # Running the lifespan must not start a real bot.
+        bot = patch("app.services.main.build_application", return_value=None)
+        bot.start()
+        self.addCleanup(bot.stop)
 
-        tools_resp = client.get("/mcp/tools")
-        self.assertEqual(tools_resp.status_code, 200)
-        self.assertEqual(len(tools_resp.json()["tools"]), len(MCP_TOOLS))
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._env_backup)
 
-        rpc_resp = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
-        self.assertEqual(rpc_resp.status_code, 200)
-        self.assertEqual(rpc_resp.json()["result"], {})
+    def _client(self, host="localhost:8000"):
+        client = TestClient(create_app(), base_url=f"http://{host}")
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
 
-        notif_resp = client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
-        self.assertEqual(notif_resp.status_code, 202)
+    def test_handshake_client(self):
+        client = self._client()
+        init = client.post("/mcp", headers=HEADERS, json=_initialize())
+        self.assertEqual(init.status_code, 200)
+        self.assertEqual(init.json()["result"]["protocolVersion"], "2025-06-18")
+        listed = client.post("/mcp", headers=HEADERS, json=_rpc("tools/list"))
+        self.assertEqual(len(listed.json()["result"]["tools"]), len(MCP_TOOLS))
 
-        # Optional bearer token protection for LAN/remote Hermes Agent
-        os.environ["HERMES_MCP_TOKEN"] = "hermes-secret"
-        unauth = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "ping"})
-        self.assertEqual(unauth.status_code, 401)
+    def test_current_client(self):
+        meta = {
+            "io.modelcontextprotocol/protocolVersion": MODERN,
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+        headers = {**HEADERS, "MCP-Protocol-Version": MODERN, "Mcp-Method": "server/discover"}
+        response = self._client().post("/mcp", headers=headers, json=_rpc("server/discover", _meta=meta))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(MODERN, response.json()["result"]["supportedVersions"])
 
-        authed = client.post(
-            "/mcp",
-            headers={"Authorization": "Bearer hermes-secret"},
-            json={"jsonrpc": "2.0", "id": 2, "method": "ping"},
+    def test_discovery_routes(self):
+        client = self._client()
+        self.assertEqual(client.get("/mcp").json()["tools_count"], len(MCP_TOOLS))
+        self.assertEqual(len(client.get("/mcp/tools").json()["tools"]), len(MCP_TOOLS))
+        self.assertEqual(client.get("/mcp", headers={"Accept": "text/event-stream"}).status_code, 405)
+
+    def test_foreign_host_and_origin_are_rejected(self):
+        rebound = self._client("evil.example").post("/mcp", headers=HEADERS, json=_initialize())
+        self.assertEqual(rebound.status_code, 421)
+        cross_origin = self._client().post(
+            "/mcp", headers={**HEADERS, "Origin": "http://evil.example"}, json=_initialize()
         )
-        self.assertEqual(authed.status_code, 200)
-        self.assertEqual(authed.json()["result"], {})
+        self.assertEqual(cross_origin.status_code, 403)
+
+    def test_compose_service_name_and_configured_hosts_are_allowed(self):
+        os.environ["MCP_ALLOWED_HOSTS"] = "192.168.1.5"
+        for host in ("market-tracker:8000", "192.168.1.5:8000", "127.0.0.1:8000"):
+            response = self._client(host).post("/mcp", headers=HEADERS, json=_initialize())
+            self.assertEqual(response.status_code, 200, host)
+
+    def test_token_guards_the_endpoint_and_allows_any_host(self):
+        os.environ["HERMES_MCP_TOKEN"] = "hermes-secret"
+        client = self._client("192.168.1.9:8000")
+        self.assertEqual(client.post("/mcp", headers=HEADERS, json=_initialize()).status_code, 401)
+        headers = {**HEADERS, "Authorization": "Bearer hermes-secret"}
+        self.assertEqual(client.post("/mcp", headers=headers, json=_initialize()).status_code, 200)
+        headers["Origin"] = "http://evil.example"
+        self.assertEqual(client.post("/mcp", headers=headers, json=_initialize()).status_code, 403)
 
 
 if __name__ == "__main__":

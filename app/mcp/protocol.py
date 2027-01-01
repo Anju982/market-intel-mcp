@@ -1,71 +1,34 @@
-import logging
+"""The MCP server object shared by the HTTP and stdio transports.
+
+The official SDK handles the protocol, including version negotiation for both
+current and handshake-era clients. This module only connects it to the tools.
+"""
+
 from typing import Any
 
+from mcp import MCPError, types
+from mcp.server import Server, ServerRequestContext
+
+from app import __version__
 from app.mcp.tools import MCP_TOOLS, call_mcp_tool
 
-logger = logging.getLogger(__name__)
-
-MCP_PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "market-tracker-mcp", "version": "1.0.0"}
+SERVER_NAME = "market-tracker-mcp"
 
 
-def _rpc_result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
-    return {"jsonrpc": "2.0", "id": req_id, "result": result}
+def build_server(news_store: Any = None, price_store: Any = None) -> Server:
+    """Create an MCP server whose tools read the given stores."""
 
+    async def list_tools(
+        _ctx: ServerRequestContext, _params: types.PaginatedRequestParams | None
+    ) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=[types.Tool.model_validate(tool) for tool in MCP_TOOLS])
 
-def _rpc_error(req_id: Any, code: int, message: str) -> dict[str, Any]:
-    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
-
-
-async def handle_mcp_message(
-    message: dict[str, Any],
-    news_store: Any = None,
-    price_store: Any = None,
-) -> dict[str, Any] | None:
-    """Handle a single JSON-RPC 2.0 MCP message. Returns None for notifications."""
-    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
-        return _rpc_error(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid Request")
-
-    method = message.get("method")
-    req_id = message.get("id")
-    params = message.get("params") or {}
-
-    if not method or not isinstance(method, str):
-        return _rpc_error(req_id, -32600, "Invalid Request: missing method")
-
-    # Notifications have no id (or explicitly notifications/*) and expect no JSON-RPC response body
-    if method.startswith("notifications/") or req_id is None:
-        return None
-
-    if method == "initialize":
-        client_version = params.get("protocolVersion") if isinstance(params, dict) else None
-        return _rpc_result(
-            req_id,
-            {
-                "protocolVersion": client_version or MCP_PROTOCOL_VERSION,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": SERVER_INFO,
-            },
-        )
-
-    if method == "ping":
-        return _rpc_result(req_id, {})
-
-    if method == "tools/list":
-        return _rpc_result(req_id, {"tools": MCP_TOOLS})
-
-    if method == "tools/call":
-        tool_name = params.get("name") if isinstance(params, dict) else None
-        tool_args = params.get("arguments") if isinstance(params, dict) else {}
-        if not tool_name:
-            return _rpc_error(req_id, -32602, "Invalid params: missing tool name")
-
+    async def call_tool(_ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
+        if params.name not in {tool["name"] for tool in MCP_TOOLS}:
+            raise MCPError(code=types.INVALID_PARAMS, message=f"Unknown tool: {params.name}")
         content, is_error = await call_mcp_tool(
-            name=tool_name,
-            arguments=tool_args,
-            news_store=news_store,
-            price_store=price_store,
+            params.name, params.arguments, news_store=news_store, price_store=price_store
         )
-        return _rpc_result(req_id, {"content": content, "isError": is_error})
+        return types.CallToolResult.model_validate({"content": content, "isError": is_error})
 
-    return _rpc_error(req_id, -32601, f"Method not found: {method}")
+    return Server(SERVER_NAME, version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)

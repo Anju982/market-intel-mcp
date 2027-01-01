@@ -26,6 +26,12 @@ Or paste Option A from `hermes/config.example.yaml` into `~/.hermes/config.yaml`
 > Set it in `.env` and pass `Authorization: Bearer <token>` in
 > `~/.hermes/config.yaml` before binding beyond localhost.
 
+> **Connecting by another name or IP.** Without a token, the server only accepts
+> requests addressed to `localhost`, `127.0.0.1`, `::1` or `market-tracker`
+> (the Compose service name), which blocks DNS rebinding from web pages. For a
+> LAN IP or hostname, set `HERMES_MCP_TOKEN`, or list it in `MCP_ALLOWED_HOSTS`.
+> Anything else gets `421 Invalid Host header`.
+
 ### Option B: Stdio Transport (Self-contained Subprocess)
 If you want Hermes to launch Market Tracker on demand without running the FastAPI server.
 

@@ -43,9 +43,11 @@ indicator computation, then intelligence synthesis and chart vision
 concurrently via `asyncio.gather`.
 
 **MCP** exposes the same capabilities as 10 tools to Hermes Agent. Both
-transports share `app/mcp/protocol.py`, so HTTP and stdio cannot drift.
-The HTTP transport is guarded by `HERMES_MCP_TOKEN` when set, and open when
-not — see [configuration](configuration.md).
+transports share the server object built in `app/mcp/protocol.py`, so HTTP and
+stdio cannot drift. The official MCP SDK handles the protocol, serving both
+current and handshake-era clients. HTTP is stateless, checks `Host` and
+`Origin`, and requires `HERMES_MCP_TOKEN` when one is set — see
+[configuration](configuration.md).
 
 ## Data flow for a price query
 
