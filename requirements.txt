@@ -30,7 +30,7 @@ pandas>=2.3.3
 # render; kaleido==1.5.2 + choreographer==1.4.0 renders correctly.
 plotly>=5.18.0
 kaleido>=1.5.2
-Pillow>=9.0.0
+Pillow>=12.3.0
 
 # ── AI & NLP ──────────────────────────────────────────────────────────────────
 google-genai>=1.0.0
