@@ -7,32 +7,25 @@ import pandas as pd
 
 from app.core import technical
 from app.core import yfinance as yf_core
-from app.core.finsense import analyze_headlines
 from app.core.historical import get_historical_prices
 from app.core.news import fetch_commodity_news_async, fetch_symbol_news_async
 from app.core.nlp_service import NLPService
 
 logger = logging.getLogger(__name__)
 
-# The FinSense Space can take a minute to wake; news should not wait that long.
-FINSENSE_TIMEOUT_SECONDS = 15
-
 FH_TICKER_MAP = {"GC=F": "XAU", "SI=F": "XAG", "CL=F": "WTI", "BZ=F": "BRENT", "NG=F": "NATGAS"}
-
-
-async def _finsense_score(headlines: list[str]) -> float | None:
-    """Consensus from the FinSense Space, or None if it cannot answer in time."""
-    try:
-        verdict = await asyncio.wait_for(analyze_headlines(headlines), FINSENSE_TIMEOUT_SECONDS)
-    except asyncio.TimeoutError:
-        logger.warning("FinSense fallback timed out")
-        return None
-    return verdict["mean_sentiment_score"] if verdict.get("ok") else None
 
 
 class SynergyDataProvider:
     def __init__(self):
-        self.nlp = NLPService()
+        try:
+            self.nlp = NLPService()
+            self.nlp_unavailable = None
+        except ValueError as e:
+            # News and technicals still work; only the sentiment tags are missing.
+            logger.warning(e)
+            self.nlp = None
+            self.nlp_unavailable = str(e)
         self.cache = {}
         self.cache_ttl = timedelta(minutes=10)
         self.max_cache_size = 20
@@ -130,16 +123,9 @@ class SynergyDataProvider:
             return {"articles": [], "consensus_score": None, "technical": tech_data}
 
         # 3. Enrich Top 3 News
-        tasks = []
-        labels = ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics", "Geopolitics"]
-        for a in valid_articles[:3]:
-            tasks.append(self.nlp.get_sentiment(get_article_title(a)))
-            tasks.append(self.nlp.categorize_news(get_article_title(a), labels))
-
-        enrichment_results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        sentiments = enrichment_results[0::2]
-        categories = enrichment_results[1::2]
+        analyses = []
+        if self.nlp:
+            analyses = await asyncio.gather(*(self.nlp.analyze(get_article_title(a)) for a in valid_articles[:3]))
 
         enriched_articles = []
         scalars = []
@@ -156,41 +142,26 @@ class SynergyDataProvider:
 
             item = {"title": title, "url": url, "publisher": pub, "enriched": False}
 
-            s = sentiments[i] if i < len(sentiments) else None
-            # NLPService reports a failed call as label "error". Counting that
-            # as 0.0 would pass an outage off as neutral sentiment.
-            failed = isinstance(s, Exception) or (isinstance(s, dict) and s.get("label") == "error")
-            if failed:
-                sentiment_failures += 1
-            elif s is not None:
-                c = categories[i]
+            if i < len(analyses):
+                s, category = analyses[i]
+                # A failed call is labelled "error". Counting that as 0.0 would
+                # pass an outage off as neutral sentiment.
+                if s["label"] == "error":
+                    sentiment_failures += 1
+                else:
+                    item.update(sentiment=s, category=category, enriched=True)
 
-                item["sentiment"] = s
-                item["category"] = c if not isinstance(c, Exception) else "General"
-                item["enriched"] = True
-
-                # Calculate scalar for consensus
-                val = 0.0
-                if isinstance(s, dict):
-                    if s.get("label") == "positive":
-                        val = 1.0 * s.get("score", 0.0)
-                    elif s.get("label") == "negative":
-                        val = -1.0 * s.get("score", 0.0)
-                scalars.append(val)
+                    # Calculate scalar for consensus
+                    val = 0.0
+                    if s["label"] == "positive":
+                        val = s["score"]
+                    elif s["label"] == "negative":
+                        val = -s["score"]
+                    scalars.append(val)
 
             enriched_articles.append(item)
 
         consensus_score = sum(scalars) / len(scalars) if scalars else None
-        warning = None
-        if sentiment_failures:
-            warning = f"Sentiment scoring failed for {sentiment_failures} of {len(sentiments)} headlines."
-        # Hugging Face scored nothing, so ask FinSense about the same headlines.
-        if sentiment_failures and consensus_score is None:
-            headlines = [get_article_title(a) for a in valid_articles[: len(sentiments)]]
-            consensus_score = await _finsense_score(headlines)
-            if consensus_score is not None:
-                warning += " The consensus score comes from FinSense instead."
-
         # 4. Fetch Technicals (only if symbol provided)
         tech_data = await self._fetch_technical(symbol, now, loop)
 
@@ -201,8 +172,10 @@ class SynergyDataProvider:
             "technical": tech_data,
             "timestamp": now,
         }
-        if warning:
-            result["warning"] = warning
+        if self.nlp_unavailable:
+            result["warning"] = self.nlp_unavailable
+        elif sentiment_failures:
+            result["warning"] = f"Sentiment scoring failed for {sentiment_failures} of {len(analyses)} headlines."
 
         # 6. Update Cache
         if len(self.cache) >= self.max_cache_size:

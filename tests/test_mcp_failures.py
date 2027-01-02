@@ -179,8 +179,7 @@ async def test_screener_outage_is_an_error():
 async def test_sentiment_outage_is_not_neutral(labels, expected_score, expected_failures):
     provider = SynergyDataProvider()
     provider.api_key = None
-    provider.nlp.get_sentiment = AsyncMock(side_effect=[{"label": label, "score": 0.8} for label in labels])
-    provider.nlp.categorize_news = AsyncMock(return_value="General")
+    provider.nlp.analyze = AsyncMock(side_effect=[({"label": label, "score": 0.8}, "General") for label in labels])
     history = [{"date": (datetime.now() - timedelta(days=d)).isoformat(), "price": 100.0} for d in range(25, 0, -1)]
     with (
         patch("app.core.synergy_provider.yf_core.get_ticker_news", return_value=[{"title": "a"}, {"title": "b"}]),

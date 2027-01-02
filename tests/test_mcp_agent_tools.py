@@ -1,4 +1,4 @@
-"""Tool definitions, result shapes, time limits, comparison and sentiment fallback."""
+"""Tool definitions, result shapes, time limits and comparison."""
 
 import asyncio
 import json
@@ -10,7 +10,6 @@ import plotly.graph_objects as go
 import pytest
 from mcp import Client
 
-from app.core.synergy_provider import SynergyDataProvider
 from app.core.vision_agent import VisionAgent
 from app.mcp import MCP_TOOLS, build_server, call_mcp_tool
 from app.mcp import tools as mcp_tools
@@ -175,25 +174,3 @@ async def test_cancelled_render_removes_its_file_once_written(tmp_path, monkeypa
                 break
             await asyncio.sleep(0.02)
     assert list(tmp_path.iterdir()) == []
-
-
-@pytest.mark.parametrize(
-    ("verdict", "expected"),
-    [({"ok": True, "mean_sentiment_score": -0.4}, -0.4), ({"ok": False, "error": "paused"}, None)],
-)
-@pytest.mark.asyncio
-async def test_finsense_scores_headlines_when_hugging_face_cannot(verdict, expected):
-    provider = SynergyDataProvider()
-    provider.api_key = None
-    provider.nlp.get_sentiment = AsyncMock(return_value={"label": "error", "score": 0.0})
-    provider.nlp.categorize_news = AsyncMock(return_value="General")
-    fallback = AsyncMock(return_value=verdict)
-    with (
-        patch("app.core.synergy_provider.analyze_headlines", fallback),
-        patch("app.core.synergy_provider.yf_core.get_ticker_news", return_value=[{"title": "a"}, {"title": "b"}]),
-        patch("app.core.synergy_provider.get_historical_prices", return_value=[]),
-    ):
-        data = await provider.get_synergy_data(symbol="AAPL")
-    fallback.assert_awaited_once_with(["a", "b"])
-    assert data["consensus_score"] == expected
-    assert ("FinSense" in data["warning"]) is (expected is not None)

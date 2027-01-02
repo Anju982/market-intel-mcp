@@ -102,7 +102,13 @@ AI_FIELDS = [
     Field(
         "OLLAMA_VISION_MODEL",
         "Ollama vision model",
-        default="qwen3-vl:235b-cloud",
+        default="glm-5.3-flash",
+        condition=lambda a: a.get("AI_PROVIDER", "ollama") == "ollama",
+    ),
+    Field(
+        "OLLAMA_DECISION_MODEL",
+        "Ollama decision model for news sentiment",
+        default="clef-2",
         condition=lambda a: a.get("AI_PROVIDER", "ollama") == "ollama",
     ),
     Field(
@@ -118,15 +124,6 @@ AI_FIELDS = [
         "Gemini model",
         default="gemini-2.5-flash",
         condition=lambda a: a.get("AI_PROVIDER") == "gemini",
-    ),
-]
-
-RECOMMENDED_FIELDS = [
-    Field(
-        "HUGGINGFACE_TOKEN",
-        "Hugging Face token (huggingface.co/settings/tokens)",
-        secret=True,
-        help="Powers FinBERT sentiment and sector tagging. Without it, news is unenriched.",
     ),
 ]
 
@@ -200,10 +197,6 @@ def _run_wizard(env_path: Path, template_path: Path | None) -> None:
     for field in AI_FIELDS:
         if field.condition and not field.condition(collected):
             continue
-        _ask(field, existing, collected)
-
-    print("\n── Recommended ──")
-    for field in RECOMMENDED_FIELDS:
         _ask(field, existing, collected)
 
     print("\n── Networking ──")
@@ -313,25 +306,6 @@ def _check_finnhub(token: str | None) -> bool:
         return False
 
 
-def _check_huggingface(token: str | None) -> bool:
-    label = "HUGGINGFACE_TOKEN"
-    if not token:
-        print(f"  {label:<22} not set (optional) — news returned unenriched")
-        return True
-    try:
-        resp = httpx.get(
-            "https://huggingface.co/api/whoami-v2", headers={"Authorization": f"Bearer {token}"}, timeout=10
-        )
-        if resp.status_code == 200:
-            print(f"  {label:<22} ok — {resp.json().get('name', 'unknown')}")
-            return True
-        print(f"  {label:<22} FAILED — HTTP {resp.status_code}")
-        return False
-    except Exception as exc:
-        print(f"  {label:<22} FAILED — {exc}")
-        return False
-
-
 def _check_ollama(api_key: str | None, base_url: str | None) -> bool:
     label = "OLLAMA_API_KEY"
     if not api_key:
@@ -343,6 +317,25 @@ def _check_ollama(api_key: str | None, base_url: str | None) -> bool:
         client = AIClient(ollama_api_key=api_key, ollama_base_url=base_url or None, gemini_api_key=None)
         models = asyncio.run(client.list_ollama_models())
         print(f"  {label:<22} ok — {len(models)} model(s) visible")
+        return True
+    except Exception as exc:
+        print(f"  {label:<22} FAILED — {exc}")
+        return False
+
+
+def _check_sentiment(api_key: str | None, base_url: str | None) -> bool:
+    """Ask the decision model one question. Listing models does not prove the key works."""
+    label = "News sentiment"
+    if not api_key:
+        print(f"  {label:<22} OLLAMA_API_KEY not set (optional) — news returned unenriched")
+        return True
+    try:
+        from app.core.ai_provider import AIClient
+
+        client = AIClient(ollama_api_key=api_key, ollama_base_url=base_url or None, gemini_api_key=None)
+        question = {"type": "noul", "instructions": "Is this a greeting?"}
+        asyncio.run(client.decide("Hello", {"greeting": question}))
+        print(f"  {label:<22} ok — {client.ollama_decision_model}")
         return True
     except Exception as exc:
         print(f"  {label:<22} FAILED — {exc}")
@@ -387,7 +380,7 @@ def _run_check(env_path: Path) -> int:
     ok = True
     ok = _check_telegram(values.get("TELEGRAM_BOT_TOKEN")) and ok
     ok = _check_finnhub(values.get("FinHubAPI")) and ok
-    ok = _check_huggingface(values.get("HUGGINGFACE_TOKEN")) and ok
+    ok = _check_sentiment(values.get("OLLAMA_API_KEY"), values.get("OLLAMA_BASE_URL")) and ok
 
     provider = (values.get("AI_PROVIDER") or "ollama").strip().lower()
     if provider == "gemini":

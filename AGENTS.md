@@ -49,8 +49,9 @@ Run with `uvicorn app.services.main:app`, or `./start.sh`.
 3. **AI calls go through `get_ai_client()`** (`app/core/ai_provider.py`),
    which abstracts Ollama Cloud and Gemini. Do not import a provider SDK
    directly, and do not hardcode a model name — read it from the client.
-4. **NLP enrichment** uses `NLPService` (Hugging Face serverless). Cap
-   real-time enrichment at the top 3 items to stay inside rate limits.
+4. **NLP enrichment** uses `NLPService` (an Ollama decision model, called
+   through `AIClient.decide`). Cap real-time enrichment at the top 3 items to
+   stay inside rate limits.
 5. **Concurrency:** batch independent external calls into a single
    `asyncio.gather`. Never await I/O in a loop one item at a time.
 6. **ChromaDB is synchronous and I/O-bound.** Offload it to the executor and
@@ -60,7 +61,7 @@ Run with `uvicorn app.services.main:app`, or `./start.sh`.
 8. **Dependencies** go in `requirements.txt` (runtime) or
    `requirements-dev.txt` (tooling). `pyproject.toml` reads both.
 9. **The deployment target is a GCP e2-micro with 1 GB RAM.** No local
-   models, no always-on index. That constraint is why NLP is serverless and
+   models, no always-on index. That constraint is why NLP is a remote call and
    why the response caches are capped at 20 entries.
 
 ## Resolution pipeline
