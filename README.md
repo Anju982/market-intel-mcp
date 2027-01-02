@@ -18,7 +18,7 @@ is why NLP is serverless, data is fetched on demand, and caches are small.
 | --- | --- | --- |
 | **Telegram bot** | `/price`, `/intel`, `/vision`, … | The primary interface — 20 commands |
 | **HTTP API** | `http://localhost:8000/docs` | 15 endpoints, including the `/api/hydrate` analysis pipeline |
-| **MCP server** | `POST /mcp`, `python -m app.mcp.server` | 10 tools for [Hermes Agent](docs/integrations/hermes-agent.md) |
+| **MCP server** | `POST /mcp`, `python -m app.mcp.server` | 11 tools for [Hermes Agent](docs/integrations/hermes-agent.md) |
 
 > There is no frontend in this repo. `ALLOWED_ORIGINS` and `BACKEND_URL`
 > exist for an external consumer.

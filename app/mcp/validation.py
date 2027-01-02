@@ -45,6 +45,9 @@ def _check(name: str, value: Any, spec: dict[str, Any]) -> Any:
     if kind == "array":
         if not isinstance(value, list):
             raise ValueError(f"'{name}' must be a list.")
+        low, high = spec.get("minItems"), spec.get("maxItems")
+        if (low is not None and len(value) < low) or (high is not None and len(value) > high):
+            raise ValueError(f"'{name}' must have between {low} and {high} items.")
         return [_check(name, item, spec["items"]) for item in value]
 
     raise ValueError(f"'{name}' has an unsupported schema type: {kind}.")

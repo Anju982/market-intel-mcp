@@ -42,7 +42,7 @@ runs the whole analysis stack for one symbol: historical fetch, then
 indicator computation, then intelligence synthesis and chart vision
 concurrently via `asyncio.gather`.
 
-**MCP** exposes the same capabilities as 10 tools to Hermes Agent. Both
+**MCP** exposes the same capabilities as 11 tools to Hermes Agent. Both
 transports share the server object built in `app/mcp/protocol.py`, so HTTP and
 stdio cannot drift. The official MCP SDK handles the protocol, serving both
 current and handshake-era clients. HTTP is stateless, checks `Host` and

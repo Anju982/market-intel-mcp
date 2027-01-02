@@ -40,7 +40,10 @@ Use the `market-tracker` MCP server whenever the user asks about financial marke
 9. **`get_top_movers(screener_type="gainers", limit=10)`**
    - Fetch top daily `gainers`, `losers`, or `most_actives`.
 
-10. **`get_ai_provider_status()`**
+10. **`compare_assets(queries, range="3M")`**
+    - Compare 2 to 5 assets at once: price, daily and period change, RSI 14 and position against SMA 20. Use it instead of one call per asset.
+
+11. **`get_ai_provider_status()`**
     - Check which backend LLM/vision provider (`ollama` or `gemini`) and models Market Tracker is currently using.
 
 ## Recommended Workflow

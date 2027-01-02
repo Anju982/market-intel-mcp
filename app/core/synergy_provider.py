@@ -7,13 +7,27 @@ import pandas as pd
 
 from app.core import technical
 from app.core import yfinance as yf_core
+from app.core.finsense import analyze_headlines
 from app.core.historical import get_historical_prices
 from app.core.news import fetch_commodity_news_async, fetch_symbol_news_async
 from app.core.nlp_service import NLPService
 
 logger = logging.getLogger(__name__)
 
+# The FinSense Space can take a minute to wake; news should not wait that long.
+FINSENSE_TIMEOUT_SECONDS = 15
+
 FH_TICKER_MAP = {"GC=F": "XAU", "SI=F": "XAG", "CL=F": "WTI", "BZ=F": "BRENT", "NG=F": "NATGAS"}
+
+
+async def _finsense_score(headlines: list[str]) -> float | None:
+    """Consensus from the FinSense Space, or None if it cannot answer in time."""
+    try:
+        verdict = await asyncio.wait_for(analyze_headlines(headlines), FINSENSE_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        logger.warning("FinSense fallback timed out")
+        return None
+    return verdict["mean_sentiment_score"] if verdict.get("ok") else None
 
 
 class SynergyDataProvider:
@@ -167,6 +181,15 @@ class SynergyDataProvider:
             enriched_articles.append(item)
 
         consensus_score = sum(scalars) / len(scalars) if scalars else None
+        warning = None
+        if sentiment_failures:
+            warning = f"Sentiment scoring failed for {sentiment_failures} of {len(sentiments)} headlines."
+        # Hugging Face scored nothing, so ask FinSense about the same headlines.
+        if sentiment_failures and consensus_score is None:
+            headlines = [get_article_title(a) for a in valid_articles[: len(sentiments)]]
+            consensus_score = await _finsense_score(headlines)
+            if consensus_score is not None:
+                warning += " The consensus score comes from FinSense instead."
 
         # 4. Fetch Technicals (only if symbol provided)
         tech_data = await self._fetch_technical(symbol, now, loop)
@@ -178,8 +201,8 @@ class SynergyDataProvider:
             "technical": tech_data,
             "timestamp": now,
         }
-        if sentiment_failures:
-            result["warning"] = f"Sentiment scoring failed for {sentiment_failures} of {len(sentiments)} headlines."
+        if warning:
+            result["warning"] = warning
 
         # 6. Update Cache
         if len(self.cache) >= self.max_cache_size:

@@ -6,7 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `compare_assets` MCP tool for side-by-side comparison of 2 to 5 assets.
+- MCP tools declare titles, read-only annotations and output schemas, return
+  structured content, and have time limits.
+- FinSense scores headlines when Hugging Face sentiment calls fail.
+
 ### Changed
+
+- MCP results are compact JSON, and `get_top_movers` and the raw news fallback
+  return only the fields an agent needs.
 
 - The MCP server now runs on the official Python SDK, serving protocol
   `2026-07-28` as well as handshake-era clients. JSON-RPC batches are no longer
