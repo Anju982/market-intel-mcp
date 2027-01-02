@@ -10,7 +10,7 @@ equities — with AI-enriched news, technical analysis, chart vision and
 geopolitical OSINT, delivered over Telegram, HTTP and MCP.
 
 Built to run 24/7 on a **GCP e2-micro free tier instance** (1 GB RAM), which
-is why NLP is serverless, data is fetched on demand, and caches are small.
+is why NLP is a remote call, data is fetched on demand, and caches are small.
 
 ## Three surfaces, one process
 
@@ -18,7 +18,7 @@ is why NLP is serverless, data is fetched on demand, and caches are small.
 | --- | --- | --- |
 | **Telegram bot** | `/price`, `/intel`, `/vision`, … | The primary interface — 20 commands |
 | **HTTP API** | `http://localhost:8000/docs` | 15 endpoints, including the `/api/hydrate` analysis pipeline |
-| **MCP server** | `POST /mcp`, `python -m app.mcp.server` | 10 tools for [Hermes Agent](docs/integrations/hermes-agent.md) |
+| **MCP server** | `POST /mcp`, `python -m app.mcp.server` | 11 tools for [Hermes Agent](docs/integrations/hermes-agent.md) |
 
 > There is no frontend in this repo. `ALLOWED_ORIGINS` and `BACKEND_URL`
 > exist for an external consumer.
@@ -32,8 +32,9 @@ is why NLP is serverless, data is fetched on demand, and caches are small.
   are cached, so each novel query costs once.
 - **Selectable AI provider** — Ollama Cloud (default) or Google Gemini,
   switchable at runtime with `/provider` without a restart.
-- **Serverless NLP** — FinBERT sentiment and zero-shot sector tagging via the
-  Hugging Face Inference API, so no model is ever loaded locally.
+- **News sentiment** — an Ollama Cloud decision model labels each headline's
+  sentiment and sector, so no model is ever loaded locally. Needs an Ollama key
+  with a paid plan or usage credits, even if Gemini writes the reports.
 - **Multimodal chart analysis** — renders a candlestick chart and reasons
   over it for support, resistance and a recommendation.
 - **Geopolitical OSINT** — composite threat scoring from GDELT conflict
@@ -124,8 +125,8 @@ at this repo.
 
 **Backend** FastAPI · uvicorn · `websockets` · yfinance · pandas
 **Bot** python-telegram-bot
-**AI** Ollama Cloud (`gpt-oss:120b`, `qwen3-vl:235b-cloud`) or Gemini
-(`gemini-2.5-flash`) · Hugging Face (FinBERT, BART)
+**AI** Ollama Cloud (`gpt-oss:120b`, `glm-5.3-flash`) or Gemini
+(`gemini-2.5-flash`) · Ollama Cloud `clef-2` for news sentiment
 **Storage** ChromaDB vector cache · in-memory stores
 **Charts** Plotly · Kaleido
 **Infra** Docker · GCP e2-micro

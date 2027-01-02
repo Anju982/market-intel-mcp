@@ -55,7 +55,7 @@ class MarketIntelligence:
             self.ai_client = get_ai_client()
 
         try:
-            self.nlp = NLPService()
+            self.nlp = NLPService(self.ai_client)
         except Exception as e:
             logger.warning(f"NLP Service failed to initialize: {e}")
             self.nlp = None
@@ -121,24 +121,15 @@ class MarketIntelligence:
 
         signal_text_parts: list[str] = []
         if self.nlp and signals:
-            nlp_tasks = []
             top_signals = signals[:3]
-            for s in top_signals:
-                nlp_tasks.append(self.nlp.get_sentiment(s.get("body", "")))
-                nlp_tasks.append(
-                    self.nlp.categorize_news(
-                        s.get("title", ""),
-                        ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics"],
-                    )
-                )
-
-            nlp_results = await asyncio.gather(*nlp_tasks) if nlp_tasks else []
-            for i, s in enumerate(top_signals):
-                sentiment = nlp_results[i * 2]
-                sector = nlp_results[i * 2 + 1]
-                signal_text_parts.append(
-                    f"- [{sector}] {s.get('title', '')} (Sentiment: {sentiment['label']}, Score: {sentiment['score']:.2f})"
-                )
+            analyses = await asyncio.gather(
+                *(self.nlp.analyze(f"{s.get('title', '')}. {s.get('body', '')}") for s in top_signals)
+            )
+            for s, (sentiment, sector) in zip(top_signals, analyses, strict=True):
+                line = f"- [{sector}] {s.get('title', '')}"
+                if sentiment["label"] != "error":
+                    line += f" (Sentiment: {sentiment['label']}, Score: {sentiment['score']:.2f})"
+                signal_text_parts.append(line)
 
             for s in signals[3:]:
                 signal_text_parts.append(f"- {s.get('title', '')}: {s.get('body', '')[:200]}...")

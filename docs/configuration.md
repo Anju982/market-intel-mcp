@@ -57,15 +57,10 @@ One of these is needed for `/intel`, `/analyze`, `/vision`, `/chat`,
 | `OLLAMA_API_KEY` | — | [ollama.com/settings/keys](https://ollama.com/settings/keys). Required when `AI_PROVIDER=ollama`. |
 | `OLLAMA_BASE_URL` | `https://ollama.com` | Point at a self-hosted instance if you have one. |
 | `OLLAMA_MODEL` | `gpt-oss:120b` | Text generation. |
-| `OLLAMA_VISION_MODEL` | `qwen3-vl:235b-cloud` | Chart analysis. |
+| `OLLAMA_VISION_MODEL` | `glm-5.3-flash` | Chart analysis. |
+| `OLLAMA_DECISION_MODEL` | `clef-2` | News sentiment and sector tags. Uses `OLLAMA_API_KEY` even when `AI_PROVIDER=gemini`, and needs a paid plan or usage credits. Without a key, news is returned unenriched. |
 | `GEMINI_API_KEY` | — | [aistudio.google.com](https://aistudio.google.com/). Required when `AI_PROVIDER=gemini`. |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Used for both text and vision. |
-
-## NLP enrichment
-
-| Variable | Purpose |
-| --- | --- |
-| `HUGGINGFACE_TOKEN` | [Serverless Inference API](https://huggingface.co/settings/tokens) token, used for FinBERT sentiment and zero-shot sector categorization. Without it, news is returned unenriched. |
 
 ## Networking
 

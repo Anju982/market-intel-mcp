@@ -18,7 +18,14 @@ FH_TICKER_MAP = {"GC=F": "XAU", "SI=F": "XAG", "CL=F": "WTI", "BZ=F": "BRENT", "
 
 class SynergyDataProvider:
     def __init__(self):
-        self.nlp = NLPService()
+        try:
+            self.nlp = NLPService()
+            self.nlp_unavailable = None
+        except ValueError as e:
+            # News and technicals still work; only the sentiment tags are missing.
+            logger.warning(e)
+            self.nlp = None
+            self.nlp_unavailable = str(e)
         self.cache = {}
         self.cache_ttl = timedelta(minutes=10)
         self.max_cache_size = 20
@@ -116,16 +123,9 @@ class SynergyDataProvider:
             return {"articles": [], "consensus_score": None, "technical": tech_data}
 
         # 3. Enrich Top 3 News
-        tasks = []
-        labels = ["Energy", "Tech", "Finance", "Commodities", "Macroeconomics", "Geopolitics"]
-        for a in valid_articles[:3]:
-            tasks.append(self.nlp.get_sentiment(get_article_title(a)))
-            tasks.append(self.nlp.categorize_news(get_article_title(a), labels))
-
-        enrichment_results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        sentiments = enrichment_results[0::2]
-        categories = enrichment_results[1::2]
+        analyses = []
+        if self.nlp:
+            analyses = await asyncio.gather(*(self.nlp.analyze(get_article_title(a)) for a in valid_articles[:3]))
 
         enriched_articles = []
         scalars = []
@@ -142,32 +142,26 @@ class SynergyDataProvider:
 
             item = {"title": title, "url": url, "publisher": pub, "enriched": False}
 
-            s = sentiments[i] if i < len(sentiments) else None
-            # NLPService reports a failed call as label "error". Counting that
-            # as 0.0 would pass an outage off as neutral sentiment.
-            failed = isinstance(s, Exception) or (isinstance(s, dict) and s.get("label") == "error")
-            if failed:
-                sentiment_failures += 1
-            elif s is not None:
-                c = categories[i]
+            if i < len(analyses):
+                s, category = analyses[i]
+                # A failed call is labelled "error". Counting that as 0.0 would
+                # pass an outage off as neutral sentiment.
+                if s["label"] == "error":
+                    sentiment_failures += 1
+                else:
+                    item.update(sentiment=s, category=category, enriched=True)
 
-                item["sentiment"] = s
-                item["category"] = c if not isinstance(c, Exception) else "General"
-                item["enriched"] = True
-
-                # Calculate scalar for consensus
-                val = 0.0
-                if isinstance(s, dict):
-                    if s.get("label") == "positive":
-                        val = 1.0 * s.get("score", 0.0)
-                    elif s.get("label") == "negative":
-                        val = -1.0 * s.get("score", 0.0)
-                scalars.append(val)
+                    # Calculate scalar for consensus
+                    val = 0.0
+                    if s["label"] == "positive":
+                        val = s["score"]
+                    elif s["label"] == "negative":
+                        val = -s["score"]
+                    scalars.append(val)
 
             enriched_articles.append(item)
 
         consensus_score = sum(scalars) / len(scalars) if scalars else None
-
         # 4. Fetch Technicals (only if symbol provided)
         tech_data = await self._fetch_technical(symbol, now, loop)
 
@@ -178,8 +172,10 @@ class SynergyDataProvider:
             "technical": tech_data,
             "timestamp": now,
         }
-        if sentiment_failures:
-            result["warning"] = f"Sentiment scoring failed for {sentiment_failures} of {len(sentiments)} headlines."
+        if self.nlp_unavailable:
+            result["warning"] = self.nlp_unavailable
+        elif sentiment_failures:
+            result["warning"] = f"Sentiment scoring failed for {sentiment_failures} of {len(analyses)} headlines."
 
         # 6. Update Cache
         if len(self.cache) >= self.max_cache_size:

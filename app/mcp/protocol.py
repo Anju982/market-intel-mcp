@@ -4,6 +4,7 @@ The official SDK handles the protocol, including version negotiation for both
 current and handshake-era clients. This module only connects it to the tools.
 """
 
+import json
 from typing import Any
 
 from mcp import MCPError, types
@@ -29,6 +30,10 @@ def build_server(news_store: Any = None, price_store: Any = None) -> Server:
         content, is_error = await call_mcp_tool(
             params.name, params.arguments, news_store=news_store, price_store=price_store
         )
-        return types.CallToolResult.model_validate({"content": content, "isError": is_error})
+        result = {"content": content, "isError": is_error}
+        if not is_error:
+            # Every successful tool result starts with its payload as JSON text.
+            result["structuredContent"] = json.loads(content[0]["text"])
+        return types.CallToolResult.model_validate(result)
 
     return Server(SERVER_NAME, version=__version__, on_list_tools=list_tools, on_call_tool=call_tool)

@@ -2,13 +2,12 @@
 
 This document outlines the high-priority feature integrations for the Market Tracker Telegram Bot, optimized for deployment on resource-constrained environments (GCP `e2-micro`).
 
-## 1. Serverless NLP Integration (Hugging Face Inference API)
+## 1. News Sentiment (Ollama decision model)
 
-To circumvent the 1GB RAM limitation of the host server, all heavy NLP tasks are offloaded to Hugging Face’s serverless infrastructure.
+To stay within the host's 1GB RAM, headlines are labelled by a remote model.
 
-- **Financial Sentiment Analysis**: Integration of `ProsusAI/finbert` to provide nuance beyond generic polarity (e.g., identifying "bullish" vs. "bearish" sentiment in corporate disclosures).
-- **Localized Sinhala Sentiment**: Implementation of `sinhala-nlp/sinhala-sentiment-analysis-sinbert-small` for processing vernacular news sources.
-- **Zero-Shot News Categorization**: Utilizing `facebook/bart-large-mnli` to classify incoming news into sectors (Energy, Banking, Tech) without local model overhead.
+- **Sentiment and sector tags**: one request per headline to `OLLAMA_DECISION_MODEL`.
+- **Localized Sinhala Sentiment**: processing vernacular news sources (not yet built).
 
 ## 2. CSE Data Intelligence
 
@@ -24,8 +23,8 @@ Architectural improvements to maintain responsiveness under low-memory condition
 
 | Feature                  | Implementation           | Benefit                                                               |
 | :----------------------- | :----------------------- | :-------------------------------------------------------------------- |
-| **Async Inference**      | `AsyncInferenceClient`   | Prevents blocking the main bot loop during API calls.                 |
-| **Response Caching**     | Redis or Local TTL Cache | Reduces redundant calls to Gemini and Hugging Face APIs.              |
+| **Async Inference**      | `httpx.AsyncClient`      | Prevents blocking the main bot loop during API calls.                 |
+| **Response Caching**     | Redis or Local TTL Cache | Reduces redundant calls to the AI provider APIs.                      |
 | **Lazy Loading**         | Context-specific imports | Keeps the initial memory footprint below 300MB.                       |
 | **Websocket Pipelining** | `app/core/WebSocket.py`  | Efficient handling of real-time price feeds via non-blocking streams. |
 
@@ -38,6 +37,6 @@ Extending `vision_agent.py` to provide deeper technical insights.
 
 ## 5. Implementation Priorities
 
-1.  **Phase 1**: Move sentiment logic from local placeholders to Hugging Face Inference API.
+1.  **Phase 1**: Label news sentiment and sector with a remote model (done).
 2.  **Phase 2**: Populate `TickerResolver` with CSE-specific symbol metadata.
-3.  **Phase 3**: Refactor `intelligence.py` to use zero-shot classification for noise reduction.
+3.  **Phase 3**: Use the sector tags in `intelligence.py` for noise reduction.

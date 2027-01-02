@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 SUPPORTED_PROVIDERS = ("ollama", "gemini")
 DEFAULT_OLLAMA_BASE_URL = "https://ollama.com"
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b"
-DEFAULT_OLLAMA_VISION_MODEL = "qwen3-vl:235b-cloud"
+DEFAULT_OLLAMA_VISION_MODEL = "glm-5.3-flash"
+DEFAULT_OLLAMA_DECISION_MODEL = "clef-2"
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
 
@@ -71,6 +72,7 @@ class AIClient:
         self.ollama_vision_model = (
             ollama_vision_model if ollama_vision_model is not None else os.getenv("OLLAMA_VISION_MODEL")
         ) or DEFAULT_OLLAMA_VISION_MODEL
+        self.ollama_decision_model = os.getenv("OLLAMA_DECISION_MODEL") or DEFAULT_OLLAMA_DECISION_MODEL
 
         self.gemini_api_key = gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY")
         self.gemini_model = (
@@ -207,6 +209,26 @@ class AIClient:
         if not content:
             raise RuntimeError(f"Empty response from Ollama Cloud model '{model}'")
         return content
+
+    async def decide(self, state: str, questions: dict[str, Any]) -> dict[str, Any]:
+        """Answer typed questions about a text with an Ollama decision model.
+
+        Only Ollama offers these, so the Ollama key is needed whichever provider
+        is active for text generation.
+        """
+        if not self.ollama_api_key:
+            raise RuntimeError(self.missing_key_message("ollama"))
+
+        model = self.ollama_decision_model
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{self.ollama_base_url}/v1/systemone",
+                headers={"Authorization": f"Bearer {self.ollama_api_key}"},
+                json={"model": model, "state": state, "questions": questions},
+            )
+        if resp.is_error:
+            raise RuntimeError(f"Ollama model '{model}' returned HTTP {resp.status_code}: {resp.text[:200]}")
+        return resp.json()["answers"]
 
     async def list_ollama_models(self) -> list[dict[str, Any]]:
         """Fetch available models from Ollama Cloud /api/tags."""

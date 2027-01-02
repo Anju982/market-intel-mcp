@@ -1,84 +1,58 @@
-import logging
-import os
+"""Sentiment and sector tagging for headlines, using an Ollama decision model."""
 
-from huggingface_hub import AsyncInferenceClient
+import logging
+from typing import Any
+
+from app.core.ai_provider import AIClient, get_ai_client
 
 logger = logging.getLogger(__name__)
 
+SECTORS = {
+    "Energy": "Oil, gas, power and energy companies",
+    "Tech": "Technology companies and products",
+    "Finance": "Banks, lenders, brokers and financial firms",
+    "Commodities": "Metals, crops and other raw materials",
+    "Macroeconomics": "Central banks, inflation, jobs and growth",
+    "Geopolitics": "Conflict, diplomacy, sanctions and trade policy",
+}
+
+QUESTIONS = {
+    "sentiment": {
+        "type": "choice",
+        "instructions": "What does this news imply for the price of the asset or company it is about?",
+        "criteria": {
+            "positive": "Good news, likely to push the price up",
+            "negative": "Bad news, likely to push the price down",
+            "neutral": "Routine or factual, with no clear effect on the price",
+        },
+    },
+    "sector": {
+        "type": "choice",
+        "instructions": "Which sector does this news mainly belong to?",
+        "criteria": SECTORS,
+    },
+}
+
 
 class NLPService:
-    def __init__(self, token: str | None = None):
-        self.token = token or os.getenv("HUGGINGFACE_TOKEN")
-        if not self.token:
-            raise ValueError("HUGGINGFACE_TOKEN not found in environment or arguments")
-        self.client = AsyncInferenceClient(token=self.token)
+    def __init__(self, ai_client: AIClient | None = None):
+        self.ai_client = ai_client or get_ai_client()
+        if not self.ai_client.is_configured("ollama"):
+            raise ValueError(f"News sentiment is unavailable: {self.ai_client.missing_key_message('ollama')}")
 
-        # Model IDs
-        self.finbert = "ProsusAI/finbert"
-        self.sinbert = "sinhala-nlp/sinhala-sentiment-analysis-sinbert-small"
-        self.zero_shot = "facebook/bart-large-mnli"
+    async def analyze(self, text: str) -> tuple[dict[str, Any], str]:
+        """Return (sentiment, sector) for one piece of news, from a single model call.
 
-    async def get_sentiment(self, text: str) -> dict:
-        """Get financial sentiment using FinBERT."""
+        A failed call gives the sentiment label "error" rather than raising, so
+        callers can tell an outage from neutral news.
+        """
         if not text or not text.strip():
-            return {"label": "neutral", "score": 0.0}
+            return {"label": "neutral", "score": 0.0}, "General"
         try:
-            # text_classification returns a list of classification output elements
-            results = await self.client.text_classification(text, model=self.finbert)
-            if results:
-                # Results are typically sorted by score, or we just take the top one
-                return {"label": results[0].label, "score": results[0].score}
-            return {"label": "neutral", "score": 0.0}
+            answers = await self.ai_client.decide(text, QUESTIONS)
+            sentiment = answers["sentiment"]
+            label = sentiment["choice"]
+            return {"label": label, "score": sentiment["probabilities"][label]}, answers["sector"]["choice"]
         except Exception as e:
-            logger.error(f"HF Sentiment Error: {e}")
-            # Surface the real cause (e.g. 401 Unauthorized — check
-            # HUGGINGFACE_TOKEN) instead of a bare "error" label that forces
-            # a dig through container logs to find out why.
-            return {"label": "error", "score": 0.0, "error": str(e)}
-
-    async def get_sinhala_sentiment(self, text: str) -> dict:
-        """Get sentiment for Sinhala text."""
-        if not text or not text.strip():
-            return {"label": "neutral", "score": 0.0}
-        try:
-            results = await self.client.text_classification(text, model=self.sinbert)
-            if results:
-                return {"label": results[0].label, "score": results[0].score}
-            return {"label": "neutral", "score": 0.0}
-        except Exception as e:
-            logger.error(f"HF Sinhala Sentiment Error: {e}")
-            return {"label": "error", "score": 0.0}
-
-    async def categorize_news(self, text: str, candidate_labels: list[str]) -> str:
-        """Zero-shot categorization of news."""
-        if not text or not text.strip() or not candidate_labels:
-            return "General"
-        try:
-            results = await self.client.zero_shot_classification(
-                text, candidate_labels=candidate_labels, model=self.zero_shot
-            )
-            if results:
-                # Results are sorted by score descending
-                return results[0].label
-            return "General"
-        except Exception as e:
-            logger.error(f"HF Categorization Error: {e}")
-            return "General"
-
-    async def validate_rumor(self, rumor: str, context: str) -> dict:
-        """Validates an X rumor against a verified news context."""
-        if not rumor or not context:
-            return {"label": "unverified", "score": 0.0}
-
-        prompt = f"Rumor: {rumor}\nContext: {context}"
-        try:
-            # Using zero-shot classification to check if context supports the rumor
-            results = await self.client.zero_shot_classification(
-                prompt, candidate_labels=["supported", "refuted", "unverified"], model=self.zero_shot
-            )
-            if results:
-                return {"label": results[0].label, "score": results[0].score}
-            return {"label": "unverified", "score": 0.0}
-        except Exception as e:
-            logger.error(f"HF Rumor Validation Error: {e}")
-            return {"label": "error", "score": 0.0}
+            logger.error(f"Sentiment analysis failed: {e!r}")
+            return {"label": "error", "score": 0.0, "error": str(e)}, "General"

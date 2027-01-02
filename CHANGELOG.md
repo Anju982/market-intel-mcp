@@ -6,7 +6,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `compare_assets` MCP tool for side-by-side comparison of 2 to 5 assets.
+- MCP tools declare titles, read-only annotations and output schemas, return
+  structured content, and have time limits.
+
+### Removed
+
+- Hugging Face: FinBERT and BART, the FinSense client, `HUGGINGFACE_TOKEN` and
+  the FinSense entry in the Hermes example config.
+
 ### Changed
+
+- The default Ollama vision model is `glm-5.3-flash`; `qwen3-vl:235b-cloud` was
+  retired. Update `OLLAMA_VISION_MODEL` if your `.env` still names it.
+- News sentiment and sector tags come from an Ollama decision model
+  (`OLLAMA_DECISION_MODEL`, default `clef-2`). It needs `OLLAMA_API_KEY` with a
+  paid plan or usage credits, even when `AI_PROVIDER=gemini`.
+  `make configure-check` now tests the key with a real request.
+- Without an Ollama key, `/news` and `/mood` show unenriched news instead of
+  failing.
+- MCP results are compact JSON, and `get_top_movers` and the raw news fallback
+  return only the fields an agent needs.
 
 - The MCP server now runs on the official Python SDK, serving protocol
   `2026-07-28` as well as handshake-era clients. JSON-RPC batches are no longer
