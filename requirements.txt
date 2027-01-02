@@ -3,7 +3,7 @@
 
 # ── Web service ───────────────────────────────────────────────────────────────
 fastapi>=0.110.0
-uvicorn[standard]>=0.29.0
+uvicorn[standard]>=0.54.0
 pydantic>=2.14.4
 
 # ── Model Context Protocol ────────────────────────────────────────────────────
